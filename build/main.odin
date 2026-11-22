@@ -1,0 +1,103 @@
+package build
+
+import "core:fmt"
+import "core:os"
+
+BUILD_OUT_DIR :: "target"
+RELEASE_DIR :: BUILD_OUT_DIR + "/release"
+DEBUG_DIR :: BUILD_OUT_DIR + "/debug"
+
+COLLECTION_FLAG :: "-collection:umward=src"
+
+when ODIN_OS == .Windows {
+    EXE_EXT :: ".exe"
+} else {
+    EXE_EXT :: ""
+}
+
+Build_Mode :: enum {
+    Debug,
+    Release,
+}
+
+main :: proc() {
+    args := os.args[1:]
+    cmd := len(args) > 0 ? args[0] : "run"
+
+    switch cmd {
+    case "build":
+        build_package("sandbox", "sandbox", .Debug)
+    case "run":
+        exe := build_package("sandbox", "sandbox", .Debug)
+        run_cmd({exe})
+    case "example":
+        if len(args) < 2 {
+            fmt.eprintln("Usage: odin run build.odin -file -- example <name>")
+            os.exit(1)
+        }
+        name := args[1]
+        package_dir := fmt.tprintf("examples/%s", name)
+        if !os.exists(package_dir) {
+            fmt.eprintfln("Example not found: %s", package_dir)
+            os.exit(1)
+        }
+        exe := build_package(package_dir, name, .Debug)
+        run_cmd({exe})
+    case "shaders":
+        fmt.println("NOT IMPLEMENTED YET")
+        os.exit(1)
+    case "check":
+        fmt.println("NOT IMPLEMENTED YET")
+        os.exit(1)
+    case "clean":
+        if os.exists("build") {
+            if err := os.remove_all("build"); err != nil {
+                fmt.eprintfln("Failed to clean target/: %v", err)
+                os.exit(1)
+            }
+            fmt.println("Cleaned target/")
+        }
+    case "help", "-h", "--help":
+        print_usage()
+    case:
+        fmt.eprintfln("Unknown command: %s", cmd)
+        print_usage()
+        os.exit(1)
+    }
+}
+
+/*
+Returns path to executable file
+*/
+build_package :: proc(package_dir, target_name: string, mode: Build_Mode) -> string {
+    out_dir := mode == .Release ? RELEASE_DIR : DEBUG_DIR
+    ensure_dir(out_dir)
+
+    exe_path := fmt.tprintf("%s/%s%s", out_dir, target_name, EXE_EXT)
+    out_flag := fmt.tprintf("-out:%s", exe_path)
+
+    cmd := make([dynamic]string, context.temp_allocator)
+    append(&cmd, "odin", "build", package_dir, COLLECTION_FLAG, out_flag)
+
+    switch mode {
+    case .Debug:
+        append(&cmd, "-debug", "-vet", "-strict-style")
+    case .Release:
+        append(&cmd, "-o:speed", "-no-bounds-check")
+    }
+
+    run_cmd(cmd[:])
+    return exe_path
+}
+
+print_usage :: proc() {
+    fmt.println("Usage: odin run build -- <command>")
+    fmt.println("  run             Compile shaders, debug build, and run sandbox (default)")
+    fmt.println("  build           Compile shaders and debug build sandbox")
+    fmt.println("  release         Compile shaders and release build sandbox")
+    fmt.println("  example <name>  Build and run examples/<name>")
+    fmt.println("  shaders         Compile modified shaders to build/shaders/")
+    fmt.println("  check           Run odin check with -vet -strict-style")
+    fmt.println("  test            Run odin test on engine packages")
+    fmt.println("  clean           Remove target/ directory")
+}
