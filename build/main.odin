@@ -25,11 +25,13 @@ main :: proc() {
     cmd := len(args) > 0 ? args[0] : "run"
 
     switch cmd {
-    case "build":
-        build_package("sandbox", "sandbox", .Debug)
     case "run":
         exe := build_package("sandbox", "sandbox", .Debug)
         run_cmd({exe})
+    case "build":
+        build_package("sandbox", "sandbox", .Debug)
+    case "release":
+        build_package("sandbox", "sandbox", .Release)
     case "example":
         if len(args) < 2 {
             fmt.eprintln("Usage: odin run build.odin -file -- example <name>")
@@ -47,6 +49,9 @@ main :: proc() {
         fmt.println("NOT IMPLEMENTED YET")
         os.exit(1)
     case "check":
+        fmt.println("NOT IMPLEMENTED YET")
+        os.exit(1)
+    case "test":
         fmt.println("NOT IMPLEMENTED YET")
         os.exit(1)
     case "clean":
@@ -72,6 +77,7 @@ Returns path to executable file
 build_package :: proc(package_dir, target_name: string, mode: Build_Mode) -> string {
     out_dir := mode == .Release ? RELEASE_DIR : DEBUG_DIR
     ensure_dir(out_dir)
+    copy_runtime_libs(out_dir)
 
     exe_path := fmt.tprintf("%s/%s%s", out_dir, target_name, EXE_EXT)
     out_flag := fmt.tprintf("-out:%s", exe_path)
@@ -100,4 +106,5 @@ print_usage :: proc() {
     fmt.println("  check           Run odin check with -vet -strict-style")
     fmt.println("  test            Run odin test on engine packages")
     fmt.println("  clean           Remove target/ directory")
+    fmt.println("  help            Print help/usage information")
 }

@@ -2,6 +2,7 @@ package build
 
 import "core:fmt"
 import "core:os"
+import "core:path/filepath"
 import "core:strings"
 
 ensure_dir :: proc(dir: string) {
@@ -29,5 +30,25 @@ run_cmd :: proc(command: []string) {
     }
     if !state.exited || state.exit_code != 0 {
         os.exit(state.exit_code != 0 ? state.exit_code : 1)
+    }
+}
+
+copy_runtime_libs :: proc(out_dir: string) {
+    when ODIN_OS == .Windows {
+        src, _ := filepath.join({ODIN_ROOT, "vendor", "sdl3", "SDL3.dll"}, context.temp_allocator)
+        dst, _ := filepath.join({out_dir, "SDL3.dll"}, context.temp_allocator)
+    }
+
+    // Do not copy if the lib already exists
+    if os.exists(dst) {
+        return
+    }
+    if !os.exists(src) {
+        fmt.eprintfln("Could not find SDL3.dll at %s", src)
+        os.exit(1)
+    }
+    if err := os.copy_file(dst, src); err != nil {
+        fmt.eprintfln("Failed to copy SDL3.dll to %s: %v", dst, err)
+        os.exit(1)
     }
 }
