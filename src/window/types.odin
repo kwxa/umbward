@@ -28,33 +28,6 @@ Window :: struct {
 }
 
 // =============================================================================
-// Platform-specific handles to be passed into graphics backends
-// =============================================================================
-
-Win32_Handle :: struct {
-    hwnd:      rawptr,
-    hinstance: rawptr,
-}
-X11_Handle :: struct {
-    display: rawptr,
-    window:  u64,
-}
-Wayland_Handle :: struct {
-    display: rawptr,
-    surface: rawptr,
-}
-Cocoa_Handle :: struct {
-    metal_layer: rawptr,
-}
-
-Native_Handle :: union {
-    Win32_Handle,
-    X11_Handle,
-    Wayland_Handle,
-    Cocoa_Handle,
-}
-
-// =============================================================================
 // Keys
 // =============================================================================
 

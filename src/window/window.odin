@@ -1,6 +1,7 @@
 package window
 
 import "core:strings"
+import "umward:surface"
 import "vendor:sdl3"
 
 init :: proc(desc: Desc) -> (win: Window, err: Error) {
@@ -138,11 +139,10 @@ poll_event :: proc(win: ^Window) -> (ev: Event, ok: bool) {
     return nil, false
 }
 
-native_handle :: proc(win: ^Window) -> (Native_Handle, Error) {
-    props := sdl3.GetWindowProperties(win._handle)
-
+surface_handle :: proc(win: ^Window) -> (surface.Handle, Error) {
     when ODIN_OS == .Windows {
-        return Win32_Handle {
+        props := sdl3.GetWindowProperties(win._handle)
+        return surface.Win32_Handle {
                 hwnd = sdl3.GetPointerProperty(props, sdl3.PROP_WINDOW_WIN32_HWND_POINTER, nil),
                 hinstance = sdl3.GetPointerProperty(
                     props,
@@ -152,10 +152,11 @@ native_handle :: proc(win: ^Window) -> (Native_Handle, Error) {
             },
             .None
     } else when ODIN_OS == .Linux {
+        props := sdl3.GetWindowProperties(win._handle)
         driver := string(sdl3.GetCurrentVideoDriver())
         switch driver {
         case "wayland":
-            return Wayland_Handle {
+            return surface.Wayland_Handle {
                     display = sdl3.GetPointerProperty(
                         props,
                         sdl3.PROP_WINDOW_WAYLAND_DISPLAY_POINTER,
@@ -169,20 +170,22 @@ native_handle :: proc(win: ^Window) -> (Native_Handle, Error) {
                 },
                 .None
         case "x11":
-            return X11_Handle {
+            return surface.X11_Handle {
                     display = sdl3.GetPointerProperty(
                         props,
                         sdl3.PROP_WINDOW_X11_DISPLAY_POINTER,
                         nil,
                     ),
                     window = u64(
-                        sdl3.GetPointerProperty(props, sdl3.PROP_WINDOW_X11_WINDOW_NUMBER, 0),
+                        sdl3.GetNumberProperty(props, sdl3.PROP_WINDOW_X11_WINDOW_NUMBER, 0),
                     ),
                 },
                 .None
         }
         return nil, .Unsupported_Platform
     } else when ODIN_OS == .Darwin {
-        return Cocoa_Handle{metal_layer = sdl3.Metal_GetLayer(win._metal_view)}, .None
+        return surface.Cocoa_Handle{metal_layer = sdl3.Metal_GetLayer(win._metal_view)}, .None
+    } else {
+        return nil, .Unsupported_Platform
     }
 }

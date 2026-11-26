@@ -8,14 +8,41 @@ A cross-platform game and rendering engine written in Odin with minimal dependen
 umward/
 ├── .gitignore
 ├── ols.json                  # Odin Language Server config (`umward` -> `src`)
-├── build.odin                # Cross-platform build script
+├── odinfmt.json              # Code formatter config (4-space indentation)
 ├── README.md
 │
-├── src/                      # Engine & library packages (`-collection:umward=src`)
-│   ├── window/               # SDL3 windowing, events, and native window handles
-│   └── renderer/             # Self-contained rendering library (zero deps on other `src/` packages)
+├── build/                    # Cross-platform Odin build orchestrator (`odin run build -- <cmd>`)
+│   ├── main.odin
+│   └── helpers.odin
 │
-├── sandbox/                  # Active testbed executables for developing and testing engine features
+├── src/                      # Engine & library packages (`-collection:umward=src`)
+│   ├── surface/              # Zero-dependency native OS surface handles (Win32, X11, Wayland, Cocoa)
+│   │   └── surface.odin
+│   ├── resources/            # Shared opaque generational handles & GPU resource descriptors
+│   │   ├── resources.odin
+│   │   ├── texture.odin
+│   │   ├── buffer.odin
+│   │   ├── sampler.odin
+│   │   └── pool.odin
+│   ├── window/               # SDL3 windowing and input/window events
+│   │   ├── types.odin
+│   │   └── window.odin
+│   └── renderer/             # Backend-agnostic rendering library (Vulkan backend package-private)
+│       ├── renderer.odin     # Lifecycle, resource CRUD, BDA/bindless accessors
+│       ├── display.odin      # Public Display (presentation target) handle & resize/create API
+│       ├── pipeline.odin     # Shaders, graphics & compute pipelines
+│       ├── commands.odin     # Pure-data Graphics, Compute, and Transfer command structs
+│       ├── rendergraph.odin  # Immediate-mode per-frame render graph
+│       ├── vk_backend.odin   # Vulkan instance, device, queues, frames-in-flight
+│       ├── vk_display.odin   # VkSurfaceKHR, VkSwapchainKHR, present queue, acquire/present
+│       ├── vk_memory.odin    # GPU memory sub-allocator & staging ring buffer
+│       ├── vk_resources.odin # Resource pools, deferred deletion, global bindless set
+│       ├── vk_pipeline.odin  # Shader modules & Vulkan pipeline creation
+│       ├── vk_graph.odin     # Render graph compilation (barriers/transitions) & recording
+│       └── shaders/
+│           └── common/       # Built-in shared shader includes (bindless/BDA helpers)
+│
+├── sandbox/                  # Active testbed executable for developing and testing engine features
 │   └── main.odin
 │
 ├── examples/                 # Standalone focused demo/test executables (one folder per example)
@@ -28,7 +55,7 @@ umward/
 │   ├── fonts/                # .ttf / .otf
 │   └── shaders/              # App/material shaders (GLSL & Slang)
 │
-└── build/                    # Generated build outputs (.gitignored)
+└── target/                   # Generated build outputs (.gitignored)
     ├── shaders/              # Compiled SPIR-V (.spv) shaders
     ├── debug/                # Debug binaries
     └── release/              # Release binaries
@@ -36,11 +63,17 @@ umward/
 
 ### Layout Notes
 
-- **`src/`** is exposed as the `umward` Odin collection (`-collection:umward=src`), allowing clean imports like `import "umward:renderer"` and `import "umward:window"`.
-- **`src/renderer/`** is kept strictly decoupled from the rest of `src/` (and from SDL3) so it can remain backend-agnostic and reusable as a standalone library.
+- **`src/`** is exposed as the `umward` Odin collection (`-collection:umward=src`), allowing clean imports like `import "umward:renderer"`, `import "umward:resources"`, `import "umward:surface"`, and `import "umward:window"`.
+- **Package boundaries & dependencies:**
+  ```text
+  window ──▶ surface ◀── renderer ──▶ resources
+  ```
+  - **`src/surface/`** is a zero-dependency leaf package holding native OS surface handles (`Win32`, `X11`, `Wayland`, `Cocoa`), allowing `window` and `renderer` to interoperate without coupling `renderer` to `window` or SDL3.
+  - **`src/resources/`** holds shared opaque generational handles (`Handle`, `Texture`, `Buffer`, `Sampler`) and descriptor structs used across engine packages.
+  - **`src/renderer/`** stays strictly free of `vendor:sdl3` (supporting headless rendering and standalone library use). Presentation targets (`Display`: surface, swapchain, and present queue) live inside `src/renderer/` alongside the package-private `vk_*.odin` Vulkan backend.
 - **`sandbox/`** is the main scratchpad executable used during active engine development, separate from the focused, self-contained demos in **`examples/`**.
-- **`assets/`** stores runtime data and app/material shaders; compiled SPIR-V outputs and executables go into **`build/`**.
+- **`assets/`** stores runtime data and app/material shaders; compiled SPIR-V outputs and executables go into **`target/`**.
 - **Shaders** are split by ownership and build stage:
-  - **`src/renderer/shaders`** holds built-in shader sources required by the renderer itself (e.g., default passes, blit/post-processing, debug drawing), keeping the renderer self-contained.
+  - **`src/renderer/shaders/`** holds built-in shader sources required by the renderer itself (e.g., shared headers, default passes, post-processing, debug drawing), keeping the renderer self-contained.
   - **`assets/shaders/`** holds application- and material-specific shader sources used by scenes, games, or demos.
-  - **`build/shaders/`** holds the compiled SPIR-V (`.spv`) outputs generated by `build.odin` from both source locations—the runtime loads only compiled artifacts from here (never raw shader sources directly).
+  - **`target/shaders/`** holds the compiled SPIR-V (`.spv`) outputs generated by `build/` from both source locations—the runtime loads only compiled artifacts from here (never raw shader sources directly).
