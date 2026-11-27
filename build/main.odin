@@ -24,6 +24,9 @@ main :: proc() {
     args := os.args[1:]
     cmd := len(args) > 0 ? args[0] : "run"
 
+    // Clean up any failed runner from last time
+    _ = os.remove(BUILD_OUT_DIR + "/build.exe")
+
     switch cmd {
     case "run":
         exe := build_package("sandbox", "sandbox", .Debug)
@@ -35,30 +38,29 @@ main :: proc() {
     case "example":
         if len(args) < 2 {
             fmt.eprintln("Usage: odin run build.odin -file -- example <name>")
-            os.exit(1)
+            fail()
         }
         name := args[1]
         package_dir := fmt.tprintf("examples/%s", name)
         if !os.exists(package_dir) {
             fmt.eprintfln("Example not found: %s", package_dir)
-            os.exit(1)
+            fail()
         }
         exe := build_package(package_dir, name, .Debug)
         run_cmd({exe})
     case "shaders":
         fmt.println("NOT IMPLEMENTED YET")
-        os.exit(1)
+        fail()
     case "check":
-        fmt.println("NOT IMPLEMENTED YET")
-        os.exit(1)
+        run_checks()
     case "test":
         fmt.println("NOT IMPLEMENTED YET")
-        os.exit(1)
+        fail()
     case "clean":
-        if os.exists("build") {
-            if err := os.remove_all("build"); err != nil {
+        if os.exists(BUILD_OUT_DIR) {
+            if err := os.remove_all(BUILD_OUT_DIR); err != nil {
                 fmt.eprintfln("Failed to clean target/: %v", err)
-                os.exit(1)
+                fail()
             }
             fmt.println("Cleaned target/")
         }
@@ -67,19 +69,18 @@ main :: proc() {
     case:
         fmt.eprintfln("Unknown command: %s", cmd)
         print_usage()
-        os.exit(1)
+        fail()
     }
 }
 
-/*
-Returns path to executable file
-*/
-build_package :: proc(package_dir, target_name: string, mode: Build_Mode) -> string {
+build_package :: proc(package_dir, target_name: string, mode: Build_Mode) -> (exe_path: string) {
+    check_dependencies()
+
     out_dir := mode == .Release ? RELEASE_DIR : DEBUG_DIR
     ensure_dir(out_dir)
     copy_runtime_libs(out_dir)
 
-    exe_path := fmt.tprintf("%s/%s%s", out_dir, target_name, EXE_EXT)
+    exe_path = fmt.tprintf("%s/%s%s", out_dir, target_name, EXE_EXT)
     out_flag := fmt.tprintf("-out:%s", exe_path)
 
     cmd := make([dynamic]string, context.temp_allocator)
@@ -93,6 +94,7 @@ build_package :: proc(package_dir, target_name: string, mode: Build_Mode) -> str
     }
 
     run_cmd(cmd[:])
+
     return exe_path
 }
 
