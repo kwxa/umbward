@@ -1,6 +1,6 @@
 {
   "$schema": "https://raw.githubusercontent.com/DanielGavin/ols/master/misc/ols.schema.json",
-  "collections": [{ "name": "umward", "path": "src" }],
+  "collections": [{ "name": "umbward", "path": "src" }],
   "checker_args": "-vet -strict-style",
   "enable_checker_only_saved": false,
   "enable_checker_on_change": true,

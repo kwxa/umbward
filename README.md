@@ -1,13 +1,13 @@
-# Umward Engine
+# Umbward Engine
 
 A cross-platform game and rendering engine written in Odin with minimal dependencies (Vulkan + SDL3).
 
 ## Directory Structure
 
 ```text
-umward/
+umbward/
 ├── .gitignore
-├── ols.json                  # Odin Language Server config (`umward` -> `src`)
+├── ols.json                  # Odin Language Server config (`umbward` -> `src`)
 ├── odinfmt.json              # Code formatter config (4-space indentation)
 ├── README.md
 │
@@ -15,7 +15,7 @@ umward/
 │   ├── main.odin
 │   └── helpers.odin
 │
-├── src/                      # Engine & library packages (`-collection:umward=src`)
+├── src/                      # Engine & library packages (`-collection:umbward=src`)
 │   ├── surface/              # Zero-dependency native OS surface handles (Win32, X11, Wayland, Cocoa)
 │   │   └── surface.odin
 │   ├── resources/            # Shared opaque generational handles & GPU resource descriptors
@@ -63,7 +63,7 @@ umward/
 
 ### Layout Notes
 
-- **`src/`** is exposed as the `umward` Odin collection (`-collection:umward=src`), allowing clean imports like `import "umward:renderer"`, `import "umward:resources"`, `import "umward:surface"`, and `import "umward:window"`.
+- **`src/`** is exposed as the `umbward` Odin collection (`-collection:umbward=src`), allowing clean imports like `import "umbward:renderer"`, `import "umbward:resources"`, `import "umbward:surface"`, and `import "umbward:window"`.
 - **Package boundaries & dependencies:**
   ```text
   window ──▶ surface ◀── renderer ──▶ resources

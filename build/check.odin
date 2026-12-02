@@ -14,19 +14,19 @@ Scoped_Import :: struct {
 
 Package_Rule :: struct {
     package_dir:             string,
-    import_whitelist:        []string, // Allowed `umward:*` and `vendor:*` imports
+    import_whitelist:        []string, // Allowed `umbward:*` and `vendor:*` imports
     scoped_import_whitelist: []Scoped_Import,
 }
 
-// Single source of truth for Umward's package dependency DAG:
+// Single source of truth for Umbward's package dependency DAG:
 //   window ──▶ surface ◀── renderer ──▶ resources
 DEP_RULES := []Package_Rule {
     {package_dir = "src/surface", import_whitelist = {}},
     {package_dir = "src/resources", import_whitelist = {}},
-    {package_dir = "src/window", import_whitelist = {"umward:surface", "vendor:sdl3"}},
+    {package_dir = "src/window", import_whitelist = {"umbward:surface", "vendor:sdl3"}},
     {
         package_dir = "src/renderer",
-        import_whitelist = {"umward:surface", "umward:resources"},
+        import_whitelist = {"umbward:surface", "umbward:resources"},
         scoped_import_whitelist = {{file_prefix = "vk_", import_path = "vendor:vulkan"}},
     },
 }
@@ -126,7 +126,7 @@ check_import :: proc(
     // Reject relative imports like "../window"
     if !strings.contains(imp_path, ":") {
         fmt.eprintfln(
-            "[DEP] %s:%d: relative import %q is not allowed; use `umward:` collection",
+            "[DEP] %s:%d: relative import %q is not allowed; use `umbward:` collection",
             file_fullpath,
             imp.pos.line,
             imp_path,
@@ -283,7 +283,7 @@ check_compile :: proc() {
         }
     }
 
-    // Cross-check `build/` without `-collection:umward=src` so it stays independent of engine packages
+    // Cross-check `build/` without `-collection:umbward=src` so it stays independent of engine packages
     for target in targets {
         run_cmd(
             {"odin", "check", "build", "-vet", "-strict-style", fmt.tprintf("-target:%s", target)},

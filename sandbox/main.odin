@@ -2,11 +2,11 @@ package sandbox
 
 import "core:fmt"
 import "core:os"
-import "umward:window"
+import "umbward:window"
 
 main :: proc() {
     win, win_err := window.init(
-        {title = "Umward Sandbox", width = 1280, height = 720, resizable = true},
+        {title = "Umbward Sandbox", width = 1280, height = 720, resizable = true},
     )
     if win_err != .None {
         fmt.eprintln("Failed to create window: %v", win_err)

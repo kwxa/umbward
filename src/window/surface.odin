@@ -1,6 +1,6 @@
 package window
 
-import "umward:surface"
+import "umbward:surface"
 import "vendor:sdl3"
 
 surface_handle :: proc(win: ^Window) -> (surface.Handle, Error) {

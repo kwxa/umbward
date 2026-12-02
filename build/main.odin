@@ -7,7 +7,7 @@ BUILD_OUT_DIR :: "target"
 RELEASE_DIR :: BUILD_OUT_DIR + "/release"
 DEBUG_DIR :: BUILD_OUT_DIR + "/debug"
 
-COLLECTION_FLAG :: "-collection:umward=src"
+COLLECTION_FLAG :: "-collection:umbward=src"
 
 when ODIN_OS == .Windows {
     EXE_EXT :: ".exe"
