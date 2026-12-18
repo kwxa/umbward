@@ -13,12 +13,26 @@ A cross-platform game and rendering engine written in **Odin** with minimal depe
 All commands run through the Odin build orchestrator from the repository root:
 
 ```sh
-odin run build -- run            # Debug build & run sandbox (default)
-odin run build -- build          # Debug build sandbox (-debug -vet -strict-style)
-odin run build -- release        # Release build sandbox (-o:speed -no-bounds-check)
-odin run build -- check          # Enforce package boundaries & cross-check Win/Linux/macOS
-odin run build -- example <name> # Debug build & run examples/<name>
-odin run build -- clean          # Remove target/
+odin run build -- run                 # Debug build & run sandbox (default)
+odin run build -- build               # Debug build sandbox (-debug -vet -strict-style)
+odin run build -- release             # Release build sandbox (-o:speed -no-bounds-check)
+odin run build -- check               # Enforce package boundaries & cross-check Win/Linux/macOS
+odin run build -- test [odin-args...] # Run odin test on packages in tests/ (-debug -vet -strict-style)
+odin run build -- example <name>      # Debug build & run examples/<name>
+odin run build -- clean               # Remove target/
+```
+
+Any extra arguments passed after `test` are forwarded directly to `odin test` (both `core:testing` `-define:ODIN_TEST_*` options and compiler flags):
+
+```sh
+# Filter to specific tests (comma-separated; quote in PowerShell)
+odin run build -- test '-define:ODIN_TEST_NAMES=test_slot_map_insert,test_slot_map_get'
+
+# Fail on memory leaks/bad frees and print memory usage for every test
+odin run build -- test -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true -define:ODIN_TEST_ALWAYS_REPORT_MEMORY=true
+
+# Run single-threaded and keep the test binary in target/test/ (e.g., for debugging)
+odin run build -- test -keep-executable -define:ODIN_TEST_THREADS=1
 ```
 
 ## Directory Structure
@@ -78,6 +92,9 @@ umbward/
 ├── examples/                 # Standalone focused demo/test executables (`examples/<name>/`)
 │   └── triangle.odin         # Placeholder (planned: `examples/triangle/main.odin`)
 │
+├── tests/                    # Unit test packages (`odin run build -- test`)
+│   └── slot_map_tests.odin   # `Slot_Map` unit tests
+│
 ├── assets/                   # (planned) Runtime assets
 │   ├── models/               # .glb / .gltf / .obj
 │   ├── textures/             # .png / .ktx2 / .dds / .hdr
@@ -87,7 +104,8 @@ umbward/
 └── target/                   # Generated build outputs (.gitignored)
     ├── shaders/              # Compiled SPIR-V (.spv) shaders
     ├── debug/                # Debug binaries
-    └── release/              # Release binaries
+    ├── release/              # Release binaries
+    └── test/                 # Temporary test binaries (kept only with `-keep-executable`)
 ```
 
 ### Layout Notes
@@ -101,6 +119,7 @@ umbward/
   - **`src/resources/`** holds shared generational handles (`Handle`, `Texture`, `Buffer`, and planned `Sampler`), `Slot_Map`, and descriptor structs used across engine packages.
   - **`src/renderer/`** stays strictly free of `vendor:sdl3` (supporting headless rendering and standalone library use). Presentation targets (`Display`: surface, swapchain, and acquire/present sync) live inside `src/renderer/` alongside the package-private `vk_*.odin` Vulkan backend, with `Display` handles reinterpretable as `resources.Texture` via `Handle.tag` and all images kept in `.EXCLUSIVE` queue sharing mode for explicit render-graph barriers.
 - **`sandbox/`** is the main scratchpad executable used during active engine development, separate from the focused, self-contained demos in **`examples/`**.
+- **`tests/`** holds unit tests using the `umbward:` collection, checked with `-no-entry-point` during `check` and executed via `odin run build -- test`.
 - **`assets/`** stores runtime data and app/material shaders; compiled SPIR-V outputs and executables go into **`target/`**.
 - **Shaders** are split by ownership and build stage:
   - **`src/renderer/shaders/`** holds built-in shader sources required by the renderer itself (e.g., shared headers, default passes, post-processing, debug drawing), keeping the renderer self-contained.

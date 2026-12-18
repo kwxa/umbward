@@ -182,51 +182,6 @@ find_file_import_prefix :: proc(
 }
 
 /*
-Recursively walk `root_dir` and collect every directory that contains at least one
-`.odin` file.
-
-Inputs:
-- root_dir: Root directory path to search (e.g. `"src"`).
-- allocator: Allocator used for the returned array and path strings (default: `context.allocator`).
-
-Returns:
-- A dynamic array of forward-slash-delimited directory paths relative to `root_dir`
-*/
-@(private = "file")
-collect_package_dirs :: proc(root_dir: string, allocator := context.allocator) -> [dynamic]string {
-    dirs := make([dynamic]string, allocator)
-
-    pending_dirs := make([dynamic]string, context.temp_allocator)
-    append(&pending_dirs, root_dir)
-    for len(pending_dirs) > 0 {
-        dir := pop(&pending_dirs)
-
-        entries, err := os.read_all_directory_by_path(dir, context.temp_allocator)
-        if err != nil {
-            fmt.eprintfln("Failed to read directory %s: %v", dir, err)
-            fail()
-        }
-
-        // Append all subdirectories to `pending_dirs`
-        has_odin_file := false
-        for entry in entries {
-            if entry.type == .Directory {
-                append(&pending_dirs, fmt.tprintf("%s/%s", dir, entry.name))
-            } else if strings.has_suffix(entry.name, ".odin") {
-                has_odin_file = true
-            }
-        }
-
-        // Mark this as a package directory
-        if has_odin_file {
-            append(&dirs, strings.clone(dir, allocator))
-        }
-    }
-
-    return dirs
-}
-
-/*
 Look up the `Package_Rule` in `DEP_RULES` matching `package_dir`.
 
 Inputs:
@@ -280,6 +235,23 @@ check_compile :: proc() {
         }
         for pkg_dir in collect_package_dirs(root, context.temp_allocator) {
             run_cmd({"odin", "check", pkg_dir, COLLECTION_FLAG, "-vet", "-strict-style"})
+        }
+    }
+
+    // Check every test package in `tests/` on host OS (no `main` entry point)
+    if os.exists("tests") {
+        for pkg_dir in collect_package_dirs("tests", context.temp_allocator) {
+            run_cmd(
+                {
+                    "odin",
+                    "check",
+                    pkg_dir,
+                    COLLECTION_FLAG,
+                    "-vet",
+                    "-strict-style",
+                    "-no-entry-point",
+                },
+            )
         }
     }
 

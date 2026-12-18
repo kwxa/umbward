@@ -2,10 +2,12 @@ package build
 
 import "core:fmt"
 import "core:os"
+import "core:strings"
 
 BUILD_OUT_DIR :: "target"
 RELEASE_DIR :: BUILD_OUT_DIR + "/release"
 DEBUG_DIR :: BUILD_OUT_DIR + "/debug"
+TEST_DIR :: BUILD_OUT_DIR + "/test"
 
 COLLECTION_FLAG :: "-collection:umbward=src"
 
@@ -54,8 +56,7 @@ main :: proc() {
     case "check":
         run_checks()
     case "test":
-        fmt.println("NOT IMPLEMENTED YET")
-        fail()
+        run_tests(args[1:])
     case "clean":
         if os.exists(BUILD_OUT_DIR) {
             if err := os.remove_all(BUILD_OUT_DIR); err != nil {
@@ -98,6 +99,44 @@ build_package :: proc(package_dir, target_name: string, mode: Build_Mode) -> (ex
     return exe_path
 }
 
+run_tests :: proc(extra_args: []string) {
+    check_dependencies()
+
+    if !os.exists("tests") {
+        fmt.println("No tests/ directory found")
+        return
+    }
+
+    test_pkgs := collect_package_dirs("tests", context.temp_allocator)
+    if len(test_pkgs) == 0 {
+        fmt.println("No test packages found under tests/")
+        return
+    }
+
+    ensure_dir(TEST_DIR)
+
+    for pkg_dir in test_pkgs {
+        out_name, _ := strings.replace_all(pkg_dir, "/", "_", context.temp_allocator)
+        out_flag := fmt.tprintf("-out:%s/%s%s", TEST_DIR, out_name, EXE_EXT)
+
+        cmd := make([dynamic]string, context.temp_allocator)
+        append(
+            &cmd,
+            "odin",
+            "test",
+            pkg_dir,
+            COLLECTION_FLAG,
+            out_flag,
+            "-debug",
+            "-vet",
+            "-strict-style",
+        )
+        append(&cmd, ..extra_args)
+
+        run_cmd(cmd[:])
+    }
+}
+
 print_usage :: proc() {
     fmt.println("Usage: odin run build -- <command>")
     fmt.println("  run             Compile shaders, debug build, and run sandbox (default)")
@@ -106,7 +145,7 @@ print_usage :: proc() {
     fmt.println("  example <name>  Build and run examples/<name>")
     fmt.println("  shaders         Compile modified shaders to build/shaders/")
     fmt.println("  check           Run odin check with -vet -strict-style")
-    fmt.println("  test            Run odin test on engine packages")
+    fmt.println("  test            Run odin test on packages in tests/")
     fmt.println("  clean           Remove target/ directory")
     fmt.println("  help            Print help/usage information")
 }

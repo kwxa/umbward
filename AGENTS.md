@@ -11,7 +11,7 @@
 - `src/resources/` — zero-dependency generational handles, `Slot_Map`, GPU resource descriptors. `core:`/`base:` only.
 - `src/window/` — SDL3 windowing, input, events, surface extraction (`umbward:surface`, `vendor:sdl3`).
 - `src/renderer/` — backend-agnostic API + package-private Vulkan backend (`umbward:surface`, `umbward:resources`). **Only `vk_*.odin` may import `vendor:vulkan`**; strictly free of `vendor:sdl3` (supports headless).
-- `sandbox/`, `examples/` — testbed & focused demos. `target/` — gitignored build outputs.
+- `sandbox/`, `examples/` — testbed & focused demos. `tests/` — unit tests (`package tests`, checked with `-no-entry-point`; use `#+private file` on test files). `target/` — gitignored build outputs.
 - Planned shaders: `src/renderer/shaders/` (built-in), `assets/shaders/` (app), `target/shaders/` (compiled `.spv`).
 
 Enforced DAG in `build/check.odin` (`DEP_RULES`): `window ──▶ surface ◀── renderer ──▶ resources`.
@@ -20,14 +20,15 @@ Never use relative imports—always import via `-collection:umbward=src`, and re
 ## Build & Check
 
 ```sh
-odin run build -- check          # DEP_RULES + cross-target odin check (-vet -strict-style)
-odin run build -- run            # Debug build & run sandbox (default)
-odin run build -- build          # Debug build sandbox (-debug -vet -strict-style)
-odin run build -- release        # Release build sandbox (-o:speed -no-bounds-check)
-odin run build -- example <name> # Debug build & run examples/<name>
-odin run build -- clean          # Remove target/
+odin run build -- check               # DEP_RULES + cross-target odin check (-vet -strict-style)
+odin run build -- test [odin-args...] # Run odin test on tests/ (-debug -vet -strict-style; forwards extra args)
+odin run build -- run                 # Debug build & run sandbox (default)
+odin run build -- build               # Debug build sandbox (-debug -vet -strict-style)
+odin run build -- release             # Release build sandbox (-o:speed -no-bounds-check)
+odin run build -- example <name>      # Debug build & run examples/<name>
+odin run build -- clean               # Remove target/
 ```
-_(Note: `shaders` and `test` subcommands in `build/main.odin` are stubs.)_
+_(Note: the `shaders` subcommand in `build/main.odin` is a stub.)_
 
 ## Renderer Architecture
 
@@ -47,4 +48,4 @@ _(Note: `shaders` and `test` subcommands in `build/main.odin` are stubs.)_
 - **Parameters:** Pass `^T` *only* when mutated; pass read-only values by value. Order subject-first: `(subject, deps..., inputs..., allocator)` for in-place struct procs (matching `<noun>` in `<noun>_<verb>`), and `(manager, handle, inputs..., allocator)` for handle-based APIs. Order dependencies in decreasing scope (e.g., `dev` before `gpu_alloc`) so defaulted inputs and `allocator` sit cleanly at the end. Multi-field creation/init procs take a `*_Desc` struct.
 - **Errors & cleanup:** Define `Error :: enum u8 { None, ... }` and return `(res, err)` or `err: Error`. Use named `err: Error` with `defer if err != .None { ..._destroy(...) }` and `or_return` for rollback (watch out for zero-valued named status returns when using `or_return` alongside status enums—return an explicit error status instead). Make `*_destroy` nil- and partial-init-safe and zero pointer targets at the end (`s^ = {}`).
 - **Allocators:** Pass `allocator := context.allocator` last and use it directly—do **not** guard with `allocator.procedure != nil ? allocator : context.allocator` unless necessary (e.g., calling `allocator.procedure(...)` directly); let nil allocators fail. (Only optional `allocator` fields on `*_Desc` structs may default on `procedure == nil`.) Use `context.temp_allocator` for ephemeral scratch.
-- **Commits:** Conventional Commits (`feat(scope):`, `refactor(scope):`, `wip(scope):`, `chore:`, `build:`).
+- **Commits:** Conventional Commits (`feat(scope):`, `refactor(scope):`, `test(scope):`, `wip(scope):`, `chore:`, `build:`).
