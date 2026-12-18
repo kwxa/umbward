@@ -18,14 +18,16 @@ Desc :: struct {
     resizable: bool,
 }
 
+Window_Metal_View :: sdl3.MetalView when ODIN_OS == .Darwin else struct{}
+
 Window :: struct {
-    width:       u32, // Pixel width
-    height:      u32, // Pixel height
-    _handle:     ^sdl3.Window,
-    _metal_view: sdl3.MetalView, // Only used on macOS
+    width:      u32, // Pixel width
+    height:     u32, // Pixel height
+    handle:     ^sdl3.Window,
+    metal_view: Window_Metal_View, // Only used on macOS
 }
 
-init :: proc(desc: Desc) -> (win: Window, err: Error) {
+create :: proc(desc: Desc) -> (win: Window, err: Error) {
     if !sdl3.Init({.VIDEO}) {
         return {}, .Init_Failed
     }
@@ -48,9 +50,14 @@ init :: proc(desc: Desc) -> (win: Window, err: Error) {
         return {}, .Window_Create_Failed
     }
 
-    win._handle = handle
+    win.handle = handle
     when ODIN_OS == .Darwin {
-        win._metal_view = sdl3.Metal_CreateView(handle)
+        win.metal_view = sdl3.Metal_CreateView(handle)
+        if win.metal_view == nil {
+            sdl3.DestroyWindow(handle)
+            sdl3.Quit()
+            return {}, .Window_Create_Failed
+        }
     }
 
     pw, ph: i32
@@ -61,15 +68,16 @@ init :: proc(desc: Desc) -> (win: Window, err: Error) {
     return win, .None
 }
 
-shutdown :: proc(win: ^Window) {
+destroy :: proc(win: ^Window) {
+    if win == nil || win.handle == nil {
+        return
+    }
     when ODIN_OS == .Darwin {
-        if win._metal_view != nil {
-            sdl3.Metal_DestroyView(win._metal_view)
+        if win.metal_view != nil {
+            sdl3.Metal_DestroyView(win.metal_view)
         }
     }
-    if win._handle != nil {
-        sdl3.DestroyWindow(win._handle)
-        win._handle = nil
-    }
+    sdl3.DestroyWindow(win.handle)
     sdl3.Quit()
+    win^ = {}
 }

@@ -14,7 +14,6 @@
   "enable_inlay_hints_params": true,
   "enable_inlay_hints_optional_result": true,
   "enable_semantic_tokens": true,
-  "struct_fields_underscore_visibility": "package",
   "profile": "default",
   "profiles": [
     {

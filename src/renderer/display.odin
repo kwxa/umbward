@@ -1,0 +1,100 @@
+package renderer
+
+import "umbward:resources"
+import "umbward:surface"
+
+Display :: distinct resources.Handle
+
+Present_Mode :: enum u8 {
+    Fifo, // VSync (always supported)
+    Mailbox, // Low-latency triple-buffered (falls back to Fifo)
+    Immediate, // Uncapped (may cause tearing)
+}
+
+Display_Desc :: struct {
+    surface:      surface.Handle,
+    width:        u32,
+    height:       u32,
+    present_mode: Present_Mode,
+}
+
+display_create :: proc(r: ^Renderer, desc: Display_Desc) -> (disp: Display, err: Error) {
+    if r == nil || r.backend == nil {
+        return {}, .Invalid_Resource
+    }
+
+    disp_handle, vk_disp := vk_resource_pool_emplace(&r.backend.displays) or_return
+
+    if init_err := vk_display_init(r.backend.device, vk_disp, desc, r.backend.allocator);
+       init_err != .None {
+        _, remove_ok := resources.slot_map_remove(&r.backend.displays, disp_handle)
+        // Removal should always succeed since we emplaced the display into the slot map
+        assert(remove_ok, "Failed to remove possibly corrupt display")
+        return {}, init_err
+    }
+
+    return disp_handle, .None
+}
+
+display_destroy :: proc(r: ^Renderer, disp: Display) {
+    if r == nil || r.backend == nil {
+        return
+    }
+
+    if vk_disp, ok := resources.slot_map_remove(&r.backend.displays, disp); ok {
+        vk_display_destroy(r.backend.device, &vk_disp)
+    }
+}
+
+display_resize :: proc(r: ^Renderer, disp: Display, width, height: u32) {
+    if r == nil || r.backend == nil {
+        return
+    }
+
+    if vk_disp, ok := vk_backend_get_display(r.backend, disp); ok {
+        vk_display_resize(vk_disp, width, height)
+    }
+}
+
+display_get_texture :: proc(disp: Display) -> (tex: resources.Texture, ok: bool) {
+    if disp.tag != u8(Handle_Tag.Display) {
+        return {}, false
+    }
+
+    return resources.Texture(disp), true
+}
+
+display_get_format :: proc(
+    r: Renderer,
+    disp: Display,
+) -> (
+    fmt: resources.Texture_Format,
+    ok: bool,
+) {
+    if r.backend == nil {
+        return .Undefined, false
+    }
+
+    if vk_disp, get_ok := vk_backend_get_display(r.backend, disp); get_ok {
+        return vk_disp.format, true
+    }
+
+    return .Undefined, false
+}
+
+display_get_extent :: proc(r: Renderer, disp: Display) -> (width, height: u32, ok: bool) {
+    if r.backend == nil {
+        return 0, 0, false
+    }
+
+    if vk_disp, get_ok := vk_backend_get_display(r.backend, disp); get_ok {
+        return vk_disp.swapchain.extent.width, vk_disp.swapchain.extent.height, true
+    }
+
+    return 0, 0, false
+}
+
+@(private = "package")
+is_display_handle :: proc(handle: resources.Texture) -> bool {
+    return resources.Handle(handle).tag == u8(Handle_Tag.Display)
+}

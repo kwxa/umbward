@@ -23,7 +23,7 @@ Handle :: union {
     Cocoa_Handle,
 }
 
-is_valid :: proc(h: Handle) -> bool {
+handle_is_valid :: proc(h: Handle) -> bool {
     switch v in h {
     case Win32_Handle:
         return v.hwnd != nil && v.hinstance != nil

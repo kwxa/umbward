@@ -1,4 +1,4 @@
-#+private
+#+private package
 package build
 
 import "core:fmt"

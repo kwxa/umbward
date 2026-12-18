@@ -3,11 +3,15 @@ package window
 import "umbward:surface"
 import "vendor:sdl3"
 
-surface_handle :: proc(win: ^Window) -> (surface.Handle, Error) {
+surface_handle :: proc(win: Window) -> (surface.Handle, Error) {
+    if win.handle == nil {
+        return nil, .Surface_Handle_Failed
+    }
+
     handle: surface.Handle
 
     when ODIN_OS == .Windows {
-        props := sdl3.GetWindowProperties(win._handle)
+        props := sdl3.GetWindowProperties(win.handle)
         handle = surface.Win32_Handle {
             hwnd      = sdl3.GetPointerProperty(props, sdl3.PROP_WINDOW_WIN32_HWND_POINTER, nil),
             hinstance = sdl3.GetPointerProperty(
@@ -17,7 +21,7 @@ surface_handle :: proc(win: ^Window) -> (surface.Handle, Error) {
             ),
         }
     } else when ODIN_OS == .Linux {
-        props := sdl3.GetWindowProperties(win._handle)
+        props := sdl3.GetWindowProperties(win.handle)
         driver := string(sdl3.GetCurrentVideoDriver())
         switch driver {
         case "wayland":
@@ -49,13 +53,13 @@ surface_handle :: proc(win: ^Window) -> (surface.Handle, Error) {
         }
     } else when ODIN_OS == .Darwin {
         handle = surface.Cocoa_Handle {
-            metal_layer = sdl3.Metal_GetLayer(win._metal_view),
+            metal_layer = sdl3.Metal_GetLayer(win.metal_view),
         }
     } else {
         return nil, .Unsupported_Platform
     }
 
-    if !surface.is_valid(handle) {
+    if !surface.handle_is_valid(handle) {
         return nil, .Surface_Handle_Failed
     }
 

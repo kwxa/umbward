@@ -1,5 +1,8 @@
 package resources
 
+// Default subresource is the whole texture
+FULL_TEXTURE_SUBRESOURCE :: Texture_Subresource{}
+
 Texture :: distinct Handle
 
 Texture_Format :: enum u8 {
@@ -45,6 +48,14 @@ Texture_Desc :: struct {
     mip_levels: u32,
     format:     Texture_Format,
     dimension:  Texture_Dimension,
-    usage:      Texture_Usage,
+    usage:      Texture_Usage_Flags,
     name:       string,
+}
+
+Texture_Subresource :: struct {
+    base_mip:    u32,
+    mip_count:   u32, // 0 => all remaining mips
+    base_layer:  u32,
+    layer_count: u32, // 0 => all remaining layers
+    format:      Texture_Format, // .Undefined => inherit texture's format
 }

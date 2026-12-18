@@ -2,17 +2,47 @@ package sandbox
 
 import "core:fmt"
 import "core:os"
+import "umbward:renderer"
 import "umbward:window"
 
 main :: proc() {
-    win, win_err := window.init(
+    // Create window
+    win, win_err := window.create(
         {title = "Umbward Sandbox", width = 1280, height = 720, resizable = true},
     )
     if win_err != .None {
-        fmt.eprintln("Failed to create window: %v", win_err)
+        fmt.eprintfln("Failed to create window: %v", win_err)
         os.exit(1)
     }
-    defer window.shutdown(&win)
+    defer window.destroy(&win)
+
+    // Create surface
+    surf, surf_err := window.surface_handle(win)
+    if surf_err != .None {
+        fmt.eprintfln("Failed to obtain surface handle from window: %v", surf_err)
+        os.exit(1)
+    }
+
+    // Create renderer
+    rend, rend_err := renderer.create(
+        {app_name = "Umbward Sandbox", validation_layers = true, preferred_surface = surf},
+    )
+    if rend_err != .None {
+        fmt.eprintfln("Failed to create renderer: %v", rend_err)
+        os.exit(1)
+    }
+    defer renderer.destroy(&rend)
+
+    // Create display
+    disp, disp_err := renderer.display_create(
+        &rend,
+        {surface = surf, width = win.width, height = win.height, present_mode = .Mailbox},
+    )
+    if disp_err != .None {
+        fmt.eprintfln("Failed to create display: %v", disp_err)
+        os.exit(1)
+    }
+    defer renderer.display_destroy(&rend, disp)
 
     should_close := false
     for !should_close {
@@ -22,8 +52,11 @@ main :: proc() {
             switch e in ev {
             case window.Event_Quit:
                 should_close = true
+
             case window.Event_Resize:
                 fmt.printfln("Resized: %dx%d", e.width, e.height)
+                renderer.display_resize(&rend, disp, e.width, e.height)
+
             case window.Event_Key:
                 fmt.printfln("Key: %d", e.keycode)
             }

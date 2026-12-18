@@ -59,7 +59,7 @@ poll_event :: proc(win: ^Window) -> (ev: Event, ok: bool) {
 
         case .WINDOW_PIXEL_SIZE_CHANGED, .WINDOW_RESTORED:
             pw, ph: i32
-            _ = sdl3.GetWindowSizeInPixels(win._handle, &pw, &ph)
+            _ = sdl3.GetWindowSizeInPixels(win.handle, &pw, &ph)
             win.width = u32(max(pw, 0))
             win.height = u32(max(ph, 0))
             return Event_Resize{width = win.width, height = win.height}, true
