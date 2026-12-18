@@ -31,8 +31,8 @@ Vk_Display :: struct {
 }
 
 vk_display_init :: proc(
-    dev: Vk_Device,
     disp: ^Vk_Display,
+    dev: Vk_Device,
     desc: Display_Desc,
     allocator := context.allocator,
 ) -> (
@@ -59,7 +59,7 @@ vk_display_init :: proc(
 
     // Create display
     defer if err != .None {
-        vk_display_destroy(dev, disp)
+        vk_display_destroy(disp, dev)
     }
     disp^ = {
         allocator = allocator,
@@ -94,19 +94,19 @@ vk_display_init :: proc(
     }
 
     // Initialize swapchain for display
-    vk_display_recreate_swapchain(dev, disp) or_return
+    vk_display_recreate_swapchain(disp, dev) or_return
 
     return .None
 }
 
 // This function is safe to call when `Vk_Display` is nil/partial/zero state
-vk_display_destroy :: proc(dev: Vk_Device, disp: ^Vk_Display) {
+vk_display_destroy :: proc(disp: ^Vk_Display, dev: Vk_Device) {
     if disp == nil {
         return
     }
 
     vk_device_wait_idle(dev)
-    vk_swapchain_destroy(dev, &disp.swapchain, disp.allocator)
+    vk_swapchain_destroy(&disp.swapchain, dev, disp.allocator)
 
     if dev.logical != nil && vk.DestroySemaphore != nil {
         for &sem in disp.texture_available_sems {
@@ -117,7 +117,7 @@ vk_display_destroy :: proc(dev: Vk_Device, disp: ^Vk_Display) {
         }
     }
 
-    vk_surface_destroy(dev.instance, &disp.surface)
+    vk_surface_destroy(&disp.surface, dev.instance)
 
     disp^ = {}
 }
@@ -143,8 +143,8 @@ vk_display_resize :: proc(disp: ^Vk_Display, width, height: u32) {
 
 // Acquire the next presentable texture for `frame_slot`
 vk_display_acquire :: proc(
-    dev: Vk_Device,
     disp: ^Vk_Display,
+    dev: Vk_Device,
     frame_slot: u32,
 ) -> (
     status: Vk_Display_Acquire_Status,
@@ -164,7 +164,7 @@ vk_display_acquire :: proc(
 
     // Recreate swapchain if necessary
     if disp.swapchain.handle == 0 || disp.needs_recreate {
-        if recreate_err := vk_display_recreate_swapchain(dev, disp); recreate_err != .None {
+        if recreate_err := vk_display_recreate_swapchain(disp, dev); recreate_err != .None {
             return .Out_Of_Date, recreate_err
         }
         if disp.swapchain.handle == 0 {
@@ -198,7 +198,7 @@ vk_display_acquire :: proc(
             // Texture was not acquired, and `acquire_sem` was not signaled, so recreate and retry once
             disp.needs_recreate = true
             if attempt == 0 {
-                if recreate_err := vk_display_recreate_swapchain(dev, disp);
+                if recreate_err := vk_display_recreate_swapchain(disp, dev);
                    recreate_err != .None {
                     return .Out_Of_Date, recreate_err
                 }
@@ -220,8 +220,8 @@ vk_display_acquire :: proc(
 
 // Present the currently acquired display texture after its `render_finished` semaphore is signaled
 vk_display_present :: proc(
-    dev: Vk_Device,
     disp: ^Vk_Display,
+    dev: Vk_Device,
 ) -> (
     status: Vk_Display_Present_Status,
     err: Error,
@@ -389,7 +389,7 @@ vk_surface_create :: proc(
     return vk_surface, .None
 }
 
-vk_surface_destroy :: proc(instance: vk.Instance, vk_surface: ^vk.SurfaceKHR) {
+vk_surface_destroy :: proc(vk_surface: ^vk.SurfaceKHR, instance: vk.Instance) {
     if instance == nil || vk_surface == nil || vk_surface^ == 0 {
         return
     }
@@ -400,11 +400,11 @@ vk_surface_destroy :: proc(instance: vk.Instance, vk_surface: ^vk.SurfaceKHR) {
 }
 
 @(private = "file")
-vk_display_recreate_swapchain :: proc(dev: Vk_Device, disp: ^Vk_Display) -> (err: Error) {
+vk_display_recreate_swapchain :: proc(disp: ^Vk_Display, dev: Vk_Device) -> (err: Error) {
     disp.needs_recreate = true
     format := vk_swapchain_recreate(
-        dev,
         &disp.swapchain,
+        dev,
         {
             surface = disp.surface,
             requested_extent = disp.requested_extent,

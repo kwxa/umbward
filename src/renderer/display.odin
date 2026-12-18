@@ -25,7 +25,7 @@ display_create :: proc(r: ^Renderer, desc: Display_Desc) -> (disp: Display, err:
 
     disp_handle, vk_disp := vk_resource_pool_emplace(&r.backend.displays) or_return
 
-    if init_err := vk_display_init(r.backend.device, vk_disp, desc, r.backend.allocator);
+    if init_err := vk_display_init(vk_disp, r.backend.device, desc, r.backend.allocator);
        init_err != .None {
         _, remove_ok := resources.slot_map_remove(&r.backend.displays, disp_handle)
         // Removal should always succeed since we emplaced the display into the slot map
@@ -42,7 +42,7 @@ display_destroy :: proc(r: ^Renderer, disp: Display) {
     }
 
     if vk_disp, ok := resources.slot_map_remove(&r.backend.displays, disp); ok {
-        vk_display_destroy(r.backend.device, &vk_disp)
+        vk_display_destroy(&vk_disp, r.backend.device)
     }
 }
 

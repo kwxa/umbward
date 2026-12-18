@@ -100,7 +100,7 @@ check_file_imports :: proc(file_info: os.File_Info, rule: Package_Rule) -> (viol
     parser.parse_file(&p, &file)
 
     for imp in file.imports {
-        if !check_import(rule, file_info.name, file_info.fullpath, imp) {
+        if !check_import(imp, rule, file_info.name, file_info.fullpath) {
             violations += 1
         }
     }
@@ -109,10 +109,10 @@ check_file_imports :: proc(file_info: os.File_Info, rule: Package_Rule) -> (viol
 
 @(private = "file")
 check_import :: proc(
+    imp: ^ast.Import_Decl,
     rule: Package_Rule,
     file_name: string,
     file_fullpath: string,
-    imp: ^ast.Import_Decl,
 ) -> (
     valid_import: bool,
 ) {

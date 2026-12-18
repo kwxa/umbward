@@ -29,8 +29,8 @@ Vk_Swapchain :: struct {
 // Always returns the selected `format` on success, even when the surface is minimized,
 // in which case `sc` is cleanly zeroed-out to `{}` with `err == .None`.
 vk_swapchain_recreate :: proc(
-    dev: Vk_Device,
     sc: ^Vk_Swapchain,
+    dev: Vk_Device,
     desc: Vk_Swapchain_Desc,
     allocator := context.allocator,
 ) -> (
@@ -110,7 +110,7 @@ vk_swapchain_recreate :: proc(
     // keeping `old_handle` alive until the end of this scope to pass into `vk.CreateSwapchainKHR`.
     old_handle := sc.handle
     sc.handle = 0
-    vk_swapchain_destroy_textures(dev, sc, allocator)
+    vk_swapchain_destroy_textures(sc, dev, allocator)
     defer if old_handle != 0 && dev.logical != nil && vk.DestroySwapchainKHR != nil {
         vk.DestroySwapchainKHR(dev.logical, old_handle, nil)
     }
@@ -122,7 +122,7 @@ vk_swapchain_recreate :: proc(
     }
 
     defer if err != .None {
-        vk_swapchain_destroy(dev, sc, allocator)
+        vk_swapchain_destroy(sc, dev, allocator)
     }
 
     // Initialize swapchain create info
@@ -181,8 +181,8 @@ vk_swapchain_recreate :: proc(
     for img, i in imgs {
         slot := &sc.textures[i]
         vk_texture_init_external(
-            dev,
             &slot.texture,
+            dev,
             img,
             surf_format.format,
             extent.width,
@@ -203,12 +203,12 @@ vk_swapchain_recreate :: proc(
 
 // Caller must ensure the GPU is no longer using this swapchain.
 // This function is safe to call on a nil/partial/zero state swapchain.
-vk_swapchain_destroy :: proc(dev: Vk_Device, sc: ^Vk_Swapchain, allocator := context.allocator) {
+vk_swapchain_destroy :: proc(sc: ^Vk_Swapchain, dev: Vk_Device, allocator := context.allocator) {
     if sc == nil {
         return
     }
 
-    vk_swapchain_destroy_textures(dev, sc, allocator)
+    vk_swapchain_destroy_textures(sc, dev, allocator)
 
     if dev.logical != nil && sc.handle != 0 && vk.DestroySwapchainKHR != nil {
         vk.DestroySwapchainKHR(dev.logical, sc.handle, nil)
@@ -223,14 +223,14 @@ vk_swapchain_destroy :: proc(dev: Vk_Device, sc: ^Vk_Swapchain, allocator := con
 
 @(private = "file")
 vk_swapchain_destroy_textures :: proc(
-    dev: Vk_Device,
     sc: ^Vk_Swapchain,
+    dev: Vk_Device,
     allocator: mem.Allocator,
 ) {
     if sc.textures != nil {
         for &tex in sc.textures {
             // Destroy texture
-            vk_texture_destroy(dev, nil, &tex.texture)
+            vk_texture_destroy(&tex.texture, dev, nil)
             // Destroy semaphore
             if dev.logical != nil && tex.render_finished != 0 && vk.DestroySemaphore != nil {
                 vk.DestroySemaphore(dev.logical, tex.render_finished, nil)

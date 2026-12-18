@@ -51,9 +51,9 @@ vk_backend_init :: proc(
             preferred_surface = desc.preferred_surface,
         },
     ) or_return
-    vk_gpu_allocator_init(b.device, &b.gpu_alloc, allocator) or_return
-    vk_bindless_heap_init(b.device, &b.bindless, allocator) or_return
-    vk_frames_init(b.device, &b.frames, allocator) or_return
+    vk_gpu_allocator_init(&b.gpu_alloc, b.device, allocator) or_return
+    vk_bindless_heap_init(&b.bindless, b.device, allocator) or_return
+    vk_frames_init(&b.frames, b.device, allocator) or_return
 
     // Resource pools (CPU-side slot maps)
     b.displays = vk_resource_pool_create(Display, Vk_Display, allocator)
@@ -74,28 +74,28 @@ vk_backend_destroy :: proc(b: ^Vk_Backend) {
 
     // Destroy any remaining GPU resources still alive in pools, then free pools
     for &pip in resources.slot_map_values(&b.pipelines) {
-        vk_pipeline_destroy(b.device, &pip)
+        vk_pipeline_destroy(&pip, b.device)
     }
     resources.slot_map_destroy(&b.pipelines)
     for &buf in resources.slot_map_values(&b.buffers) {
-        vk_buffer_destroy(b.device, &b.gpu_alloc, &buf)
+        vk_buffer_destroy(&buf, b.device, &b.gpu_alloc)
     }
     resources.slot_map_destroy(&b.buffers)
     for &tex in resources.slot_map_values(&b.textures) {
-        vk_texture_destroy(b.device, &b.gpu_alloc, &tex)
+        vk_texture_destroy(&tex, b.device, &b.gpu_alloc)
     }
     resources.slot_map_destroy(&b.textures)
     for &dis in resources.slot_map_values(&b.displays) {
-        vk_display_destroy(b.device, &dis)
+        vk_display_destroy(&dis, b.device)
     }
     resources.slot_map_destroy(&b.displays)
 
     // Destroy per-frame resources
-    vk_frames_destroy(b.device, &b.frames)
+    vk_frames_destroy(&b.frames, b.device)
 
     // Destroy global bindless descriptor pool/layout and GPU memory blocks
-    vk_bindless_heap_destroy(b.device, &b.bindless)
-    vk_gpu_allocator_destroy(b.device, &b.gpu_alloc)
+    vk_bindless_heap_destroy(&b.bindless, b.device)
+    vk_gpu_allocator_destroy(&b.gpu_alloc, b.device)
 
     // Destroy Vulkan devices and instances and unload Vulkan library
     vk_device_destroy(&b.device)
@@ -165,18 +165,18 @@ vk_backend_get_display :: proc(b: ^Vk_Backend, disp: Display) -> (vk_disp: ^Vk_D
 
 // TODO: initialize each frame
 vk_frames_init :: proc(
-    dev: Vk_Device,
     frames: ^[MAX_FRAMES_IN_FLIGHT]Vk_Frame,
+    dev: Vk_Device,
     allocator := context.allocator,
 ) -> Error {
-    _ = dev
     _ = frames
+    _ = dev
     _ = allocator
     return .None
 }
 
 // TODO: destroy all frames
-vk_frames_destroy :: proc(dev: Vk_Device, frames: ^[MAX_FRAMES_IN_FLIGHT]Vk_Frame) {
+vk_frames_destroy :: proc(frames: ^[MAX_FRAMES_IN_FLIGHT]Vk_Frame, dev: Vk_Device) {
     _ = dev
     if frames == nil {
         return

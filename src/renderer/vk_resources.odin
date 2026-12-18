@@ -18,7 +18,7 @@ Vk_Bindless_Heap :: struct {}
 Vk_Deletion_Queue :: struct {}
 
 // TODO: implement buffer teardown
-vk_buffer_destroy :: proc(dev: Vk_Device, gpu_alloc: ^Vk_Gpu_Allocator, buf: ^Vk_Buffer) {
+vk_buffer_destroy :: proc(buf: ^Vk_Buffer, dev: Vk_Device, gpu_alloc: ^Vk_Gpu_Allocator) {
     _ = dev
     _ = gpu_alloc
     if buf == nil {
@@ -29,18 +29,18 @@ vk_buffer_destroy :: proc(dev: Vk_Device, gpu_alloc: ^Vk_Gpu_Allocator, buf: ^Vk
 
 // TODO: implement global bindless descriptor heap
 vk_bindless_heap_init :: proc(
-    dev: Vk_Device,
     heap: ^Vk_Bindless_Heap,
+    dev: Vk_Device,
     allocator := context.allocator,
 ) -> Error {
-    _ = dev
     _ = heap
+    _ = dev
     _ = allocator
     return .None
 }
 
 // TODO: implement global bindless descriptor heap teardown
-vk_bindless_heap_destroy :: proc(dev: Vk_Device, heap: ^Vk_Bindless_Heap) {
+vk_bindless_heap_destroy :: proc(heap: ^Vk_Bindless_Heap, dev: Vk_Device) {
     _ = dev
     if heap == nil {
         return

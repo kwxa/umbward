@@ -48,7 +48,7 @@ vk_device_init :: proc(dev: ^Vk_Device, desc: Vk_Device_Desc) -> (err: Error) {
     if surface.handle_is_valid(desc.preferred_surface) {
         probe_surface = vk_surface_create(dev.instance, desc.preferred_surface) or_return
     }
-    defer vk_surface_destroy(dev.instance, &probe_surface)
+    defer vk_surface_destroy(&probe_surface, dev.instance)
 
     // Score/select physical device
     vk_device_physical_init(dev, probe_surface) or_return

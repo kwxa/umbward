@@ -39,9 +39,9 @@ Vk_Texture :: struct {
 
 // Initialize a GPU-owned texture in place
 vk_texture_init :: proc(
+    tex: ^Vk_Texture,
     dev: Vk_Device,
     gpu_alloc: ^Vk_Gpu_Allocator,
-    tex: ^Vk_Texture,
     desc: resources.Texture_Desc,
     allocator := context.allocator,
 ) -> (
@@ -62,7 +62,7 @@ vk_texture_init :: proc(
     }
 
     defer if err != .None {
-        vk_texture_destroy(dev, gpu_alloc, tex)
+        vk_texture_destroy(tex, dev, gpu_alloc)
     }
 
     tex^ = {
@@ -104,7 +104,7 @@ vk_texture_init :: proc(
     // TODO: Wire up Vk_Gpu_Allocator
 
     full_sub := vk_texture_full_subresource(normalized)
-    tex.default_view = vk_texture_create_view(dev, tex^, full_sub) or_return
+    tex.default_view = vk_texture_create_view(tex^, dev, full_sub) or_return
 
     // TODO: Register with Vk_Bindless_Heap if .Sampled or .Storage in normalized.usage
     // TODO: If len(normalized.name) > 0, tag tex.image and tex.default_view via vk_debug_set_object_name
@@ -114,8 +114,8 @@ vk_texture_init :: proc(
 
 // Wrap an externally owned `vk.Image` (e.g. a swapchain image) in a `Vk_Texture`
 vk_texture_init_external :: proc(
-    dev: Vk_Device,
     tex: ^Vk_Texture, // `Vk_Texture` to initialize
+    dev: Vk_Device,
     ext_img: vk.Image, // Externally-owned Vulkan image
     ext_fmt: vk.Format,
     ext_width, ext_height: u32,
@@ -136,7 +136,7 @@ vk_texture_init_external :: proc(
 
     // Initialize texture
     defer if err != .None {
-        vk_texture_destroy(dev, nil, tex)
+        vk_texture_destroy(tex, dev, nil)
     }
     tex^ = {
         image = ext_img,
@@ -155,12 +155,12 @@ vk_texture_init_external :: proc(
         is_external = true,
     }
     full_sub := vk_texture_full_subresource(tex.desc)
-    tex.default_view = vk_texture_create_view(dev, tex^, full_sub) or_return
+    tex.default_view = vk_texture_create_view(tex^, dev, full_sub) or_return
 
     return .None
 }
 
-vk_texture_destroy :: proc(dev: Vk_Device, gpu_alloc: ^Vk_Gpu_Allocator, tex: ^Vk_Texture) {
+vk_texture_destroy :: proc(tex: ^Vk_Texture, dev: Vk_Device, gpu_alloc: ^Vk_Gpu_Allocator) {
     if tex == nil {
         return
     }
@@ -217,7 +217,7 @@ vk_texture_resolve :: proc(
         }
     }
 
-    view := vk_texture_get_view(b.device, tex, sub) or_return
+    view := vk_texture_get_view(tex, b.device, sub) or_return
     return {
             image = tex.image,
             view = view,
@@ -230,8 +230,8 @@ vk_texture_resolve :: proc(
 
 // Return a vk.ImageView covering `sub`
 vk_texture_get_view :: proc(
-    dev: Vk_Device,
     tex: ^Vk_Texture,
+    dev: Vk_Device,
     sub: resources.Texture_Subresource = {},
 ) -> (
     view: vk.ImageView,
@@ -256,7 +256,7 @@ vk_texture_get_view :: proc(
         return cached, .None
     }
 
-    view = vk_texture_create_view(dev, tex^, canonical) or_return
+    view = vk_texture_create_view(tex^, dev, canonical) or_return
     tex.sub_views[canonical] = view
     return view, .None
 }
@@ -268,8 +268,8 @@ vk_texture_get_view :: proc(
 // Create a vk.ImageView for an already-canonicalized, bounds-checked `sub`
 @(private = "file")
 vk_texture_create_view :: proc(
-    dev: Vk_Device,
     tex: Vk_Texture,
+    dev: Vk_Device,
     sub: resources.Texture_Subresource,
 ) -> (
     view: vk.ImageView,
