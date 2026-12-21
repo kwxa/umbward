@@ -4,6 +4,7 @@ package renderer
 import "base:intrinsics"
 import "core:dynlib"
 import "core:log"
+import "core:os"
 import "umbward:surface"
 import vk "vendor:vulkan"
 
@@ -99,14 +100,18 @@ vk_device_wait_idle :: proc(dev: Vk_Device) {
 vk_device_library_load :: proc(dev: ^Vk_Device) -> Error {
     when ODIN_OS == .Windows {
         LIB_NAMES :: [?]string{"vulkan-1.dll"}
+        SDK_LIB_SUBDIR :: "Bin"
     } else when ODIN_OS == .Linux {
         LIB_NAMES :: [?]string{"libvulkan.so.1", "libvulkan.so"}
+        SDK_LIB_SUBDIR :: "lib"
     } else when ODIN_OS == .Darwin {
         LIB_NAMES :: [?]string{"libvulkan.1.dylib", "libvulkan.dylib", "libMoltenVK.dylib"}
+        SDK_LIB_SUBDIR :: "lib"
     } else {
         #panic("Unsupported OS for Vulkan")
     }
 
+    // Look for bare library names
     lib: dynlib.Library
     loaded := false
     for name in LIB_NAMES {
@@ -116,6 +121,50 @@ vk_device_library_load :: proc(dev: ^Vk_Device) -> Error {
             break
         }
     }
+
+    // If failed, look for explicit VULKAN_SDK installation
+    if !loaded {
+        if sdk_dir, found := os.lookup_env("VULKAN_SDK", context.temp_allocator);
+           found && len(sdk_dir) > 0 {
+            for name in LIB_NAMES {
+                if path, err := os.join_path(
+                    {sdk_dir, SDK_LIB_SUBDIR, name},
+                    context.temp_allocator,
+                ); err == .None {
+                    if candidate, ok := dynlib.load_library(path); ok {
+                        lib = candidate
+                        loaded = true
+                        break
+                    }
+                }
+            }
+        }
+    }
+
+    // If failed again, search fallback directories
+    // macOS does not search /usr/local/lib or /opt/homebrew/lib by default at runtime, so search manually
+    when ODIN_OS == .Darwin {
+        FALLBACK_PATHS :: [?]string {
+            "/usr/local/lib/libvulkan.1.dylib",
+            "/usr/local/lib/libvulkan.dylib",
+            "/opt/homebrew/lib/libvulkan.1.dylib",
+            "/opt/homebrew/lib/libvulkan.dylib",
+            "/usr/local/lib/libMoltenVK.dylib",
+            "/opt/homebrew/lib/libMoltenVK.dylib",
+        }
+        if !loaded {
+            for path in FALLBACK_PATHS {
+                if candidate, ok := dynlib.load_library(path); ok {
+                    lib = candidate
+                    loaded = true
+                    break
+                }
+            }
+        }
+    }
+
+
+    // If failed again, there is no hope
     if !loaded {
         log.errorf("Failed to load Vulkan library (tried %v): %s", LIB_NAMES, dynlib.last_error())
         return .Backend_Init_Failed

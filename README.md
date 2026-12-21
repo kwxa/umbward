@@ -5,7 +5,7 @@ A cross-platform game and rendering engine written in **Odin** with minimal depe
 ## Prerequisites
 
 - [Odin](https://odin-lang.org/) compiler
-- Vulkan 1.3+ compatible GPU driver (and the Vulkan SDK for validation layers)
+- Vulkan 1.3+ compatible GPU driver (and the Vulkan SDK for validation layers). If the Vulkan loader isn't installed in a standard system location, set the `VULKAN_SDK` environment variable to your SDK root (e.g., `~/VulkanSDK/<version>/macOS` on macOS or `~/VulkanSDK/<version>/x86_64` on Linux) so the renderer can locate it.
 - SDL3 runtime library (on macOS/Linux, installed on the system; on Windows, copied automatically from Odin's `vendor:sdl3`)
 
 ## Building & Running

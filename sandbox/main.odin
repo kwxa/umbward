@@ -1,11 +1,15 @@
 package sandbox
 
 import "core:fmt"
+import "core:log"
 import "core:os"
 import "umbward:renderer"
 import "umbward:window"
 
 main :: proc() {
+    context.logger = log.create_console_logger()
+    defer log.destroy_console_logger(context.logger)
+
     // Create window
     win, win_err := window.create(
         {title = "Umbward Sandbox", width = 1280, height = 720, resizable = true},
