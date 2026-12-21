@@ -1,3 +1,4 @@
+#+private package
 package build
 
 import "core:fmt"
@@ -31,17 +32,23 @@ DEP_RULES := []Package_Rule {
     },
 }
 
-run_checks :: proc() {
+run_fast_checks :: proc() {
     check_dependencies()
+    check_runners()
+}
+
+run_all_checks :: proc() {
+    check_dependencies()
+    check_runners()
     check_compile()
 }
 
-@(private)
+@(private = "file")
 check_dependencies :: proc() {
     violations := 0
 
-    pkg_dirs := collect_package_dirs("src", context.temp_allocator)
-    for pkg_dir in pkg_dirs {
+    // Check `src`
+    for pkg_dir in collect_package_dirs("src", context.temp_allocator) {
         rule, ok := find_rule(pkg_dir)
         if !ok {
             fmt.eprintfln(
@@ -61,7 +68,7 @@ check_dependencies :: proc() {
     }
 
     if violations > 0 {
-        fmt.eprintfln("Dependency check failed with %d violation(s).", violations)
+        fmt.eprintfln("Dependency checks failed with %d violation(s).", violations)
         fail()
     }
     fmt.println("All dependency checks passed.")

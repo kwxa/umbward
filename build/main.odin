@@ -1,3 +1,4 @@
+#+private package
 package build
 
 import "core:fmt"
@@ -54,7 +55,7 @@ main :: proc() {
         fmt.println("NOT IMPLEMENTED YET")
         fail()
     case "check":
-        run_checks()
+        run_all_checks()
     case "test":
         run_tests(args[1:])
     case "clean":
@@ -74,8 +75,9 @@ main :: proc() {
     }
 }
 
+@(private = "file")
 build_package :: proc(package_dir, target_name: string, mode: Build_Mode) -> (exe_path: string) {
-    check_dependencies()
+    run_fast_checks()
 
     out_dir := mode == .Release ? RELEASE_DIR : DEBUG_DIR
     ensure_dir(out_dir)
@@ -99,8 +101,9 @@ build_package :: proc(package_dir, target_name: string, mode: Build_Mode) -> (ex
     return exe_path
 }
 
+@(private = "file")
 run_tests :: proc(extra_args: []string) {
-    check_dependencies()
+    run_fast_checks()
 
     if !os.exists("tests") {
         fmt.println("No tests/ directory found")
@@ -137,6 +140,7 @@ run_tests :: proc(extra_args: []string) {
     }
 }
 
+@(private = "file")
 print_usage :: proc() {
     fmt.println("Usage: odin run build -- <command>")
     fmt.println("  run             Compile shaders, debug build, and run sandbox (default)")
