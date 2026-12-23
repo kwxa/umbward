@@ -22,6 +22,10 @@ odin run build -- example <name>      # Debug build & run examples/<name>
 odin run build -- clean               # Remove target/
 ```
 
+Check diagnostics use two prefixes:
+- `[DEP]` — import and dependency violations (relative or disallowed imports, or an unregistered `src/` package).
+- `[PKG]` — package contract violations (missing `main`/`@(test)` entry points, missing `#+private` tags, or invalid directory layout).
+
 Any extra arguments passed after `test` are forwarded directly to `odin test` (both `core:testing` `-define:ODIN_TEST_*` options and compiler flags):
 
 ```sh
@@ -48,6 +52,8 @@ umbward/
 ├── build/                    # Cross-platform Odin build orchestrator (`odin run build -- <cmd>`)
 │   ├── main.odin
 │   ├── check.odin
+│   ├── check_libs.odin
+│   ├── check_runners.odin
 │   └── helpers.odin
 │
 ├── src/                      # Engine & library packages (`-collection:umbward=src`)

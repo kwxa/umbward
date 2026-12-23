@@ -11,16 +11,16 @@
 - `src/resources/` — zero-dependency generational handles, `Slot_Map`, GPU resource descriptors. `core:`/`base:` only.
 - `src/window/` — SDL3 windowing, input, events, surface extraction (`umbward:surface`, `vendor:sdl3`).
 - `src/renderer/` — backend-agnostic API + package-private Vulkan backend (`umbward:surface`, `umbward:resources`). **Only `vk_*.odin` may import `vendor:vulkan`**; strictly free of `vendor:sdl3` (supports headless).
-- `sandbox/`, `examples/` — testbed & focused demos. `tests/` — unit tests (`package tests`, checked with `-no-entry-point`; use `#+private file` on test files). `target/` — gitignored build outputs.
+- `sandbox/`, `examples/` — testbed & focused demos. `tests/` — unit tests (`package tests`, checked with `-no-entry-point`). `target/` — gitignored build outputs.
 - Planned shaders: `src/renderer/shaders/` (built-in), `assets/shaders/` (app), `target/shaders/` (compiled `.spv`).
 
-Enforced DAG in `build/check.odin` (`DEP_RULES`): `window ──▶ surface ◀── renderer ──▶ resources`.
-Never use relative imports—always import via `-collection:umbward=src`, and register any new `src/` package in `DEP_RULES`.
+Enforced in `build/check_libs.odin` (`LIB_RULES`): `window ──▶ surface ◀── renderer ──▶ resources` (register any new `src/` package here; never use relative imports—always use `-collection:umbward=src`).
+Enforced in `build/check_runners.odin` (`RUNNER_ROOTS`): every file in `build/`, `sandbox/`, `examples/`, and `tests/` must declare `#+private package` or `#+private file` (with `@(private = "package")` on `main` if `#+private file`), avoid relative/`vendor:*` imports, and define `main` (executables) or `>= 1 @(test)` without `main` (tests).
 
 ## Build & Check
 
 ```sh
-odin run build -- check               # DEP_RULES + cross-target odin check (-vet -strict-style)
+odin run build -- check               # LIB_RULES + runner checks + cross-target odin check (-vet -strict-style)
 odin run build -- test [odin-args...] # Run odin test on tests/ (-debug -vet -strict-style; forwards extra args)
 odin run build -- run                 # Debug build & run sandbox (default)
 odin run build -- build               # Debug build sandbox (-debug -vet -strict-style)
@@ -29,6 +29,8 @@ odin run build -- example <name>      # Debug build & run examples/<name>
 odin run build -- clean               # Remove target/
 ```
 _(Note: the `shaders` subcommand in `build/main.odin` is a stub.)_
+
+Check diagnostics: `[DEP]` = import/dependency violation (relative or disallowed imports, unregistered `src/` package in `LIB_RULES`); `[PKG]` = package contract violation (missing `main`/`@(test)`, `main` in tests, missing `#+private`, or loose files in `require_subdirs` roots).
 
 ## Renderer Architecture
 
