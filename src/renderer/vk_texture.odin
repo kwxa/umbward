@@ -191,6 +191,7 @@ vk_texture_destroy :: proc(tex: ^Vk_Texture, dev: Vk_Device, gpu_alloc: ^Vk_Gpu_
 
 // Resolve a public texture or display handle to an ephemeral `Vk_Texture_Ref`
 // for the current frame/recording scope
+// TODO: Revise arguments so this does not take `^Vk_Backend` directly
 vk_texture_resolve :: proc(
     b: ^Vk_Backend,
     handle: resources.Texture,

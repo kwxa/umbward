@@ -1,53 +1,103 @@
 # AGENTS.md — Umbward Engine
 
-## Overview
+Cross-platform **Odin** game/rendering engine (`vendor:vulkan`, `vendor:sdl3`), targeting a **hybrid rasterizer/raytracer** on Vulkan 1.3+ (dynamic rendering, `synchronization2`, timeline semaphores, BDA, bindless descriptors, render graph).
 
-**Umbward** is a cross-platform game/rendering engine in **Odin** (`vendor:vulkan`, `vendor:sdl3`), targeting a **hybrid rasterizer/raytracer** (raster + compute/hardware RT on Vulkan 1.3+: dynamic rendering, `synchronization2`, timeline semaphores, BDA, bindless descriptors, render graph). Currently in early development (triangle milestone) while building toward that architecture.
+## Workflow & Hard Rules
 
-## Layout & Package Boundaries
+- **Verify every code change:** Run `odin run build -- check` and `odin run build -- test` from repo root. When touching allocators, pools, or teardown, also run `odin run build -- test -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true`.
+- **No relative imports:** Always use `umbward:<pkg>`; register new `src/` packages in `LIB_RULES` (`build/check_libs.odin`).
+- **Backend isolation:** Never import `vendor:sdl3` in `src/renderer/` (headless-safe). Only `src/renderer/vk_*.odin` may import `vendor:vulkan`.
+- **Formatting:** 4 spaces, no tabs (`odinfmt.json`); must pass `-vet -strict-style`.
+- **Naming bans:** Never prefix struct fields with `_`. Use `Texture` for all project symbols (`Vk_Texture`, `Vk_Swapchain_Texture`, `Vk_Texture_Ref`); reserve `Image` strictly for `vendor:vulkan` types (`vk.Image`, `vk.ImageView`).
 
-- `build/` — standalone Odin build orchestrator (`odin run build -- <cmd>`). No `umbward:*` imports.
-- `src/surface/` — zero-dependency native OS surface handles (Win32, X11, Wayland, Cocoa). `core:`/`base:` only.
-- `src/resources/` — zero-dependency generational handles, `Slot_Map`, GPU resource descriptors. `core:`/`base:` only.
-- `src/window/` — SDL3 windowing, input, events, surface extraction (`umbward:surface`, `vendor:sdl3`).
-- `src/renderer/` — backend-agnostic API + package-private Vulkan backend (`umbward:surface`, `umbward:resources`). **Only `vk_*.odin` may import `vendor:vulkan`**; strictly free of `vendor:sdl3` (supports headless).
-- `sandbox/`, `examples/` — testbed & focused demos. `tests/` — unit tests (`package tests`, checked with `-no-entry-point`). `target/` — gitignored build outputs.
-- Planned shaders: `src/renderer/shaders/` (built-in), `assets/shaders/` (app), `target/shaders/` (compiled `.spv`).
+## Commands
 
-Enforced in `build/check_libs.odin` (`LIB_RULES`): `window ──▶ surface ◀── renderer ──▶ resources` (register any new `src/` package here; never use relative imports—always use `-collection:umbward=src`).
-Enforced in `build/check_runners.odin` (`RUNNER_ROOTS`): every file in `build/`, `sandbox/`, `examples/`, and `tests/` must declare `#+private package` or `#+private file` (with `@(private = "package")` on `main` if `#+private file`), avoid relative/`vendor:*` imports, and define `main` (executables) or `>= 1 @(test)` without `main` (tests).
-
-## Build & Check
+Run from repository root:
 
 ```sh
-odin run build -- check               # LIB_RULES + runner checks + cross-target odin check (-vet -strict-style)
-odin run build -- test [odin-args...] # Run odin test on tests/ (-debug -vet -strict-style; forwards extra args)
-odin run build -- run                 # Debug build & run sandbox (default)
-odin run build -- build               # Debug build sandbox (-debug -vet -strict-style)
-odin run build -- release             # Release build sandbox (-o:speed -no-bounds-check)
+odin run build -- check               # LIB_RULES + RUNNER_ROOTS + cross-check src/&build/ (win/linux/darwin) + host-check runners
+odin run build -- test [odin-args...] # Run unit tests in tests/ (-debug -vet -strict-style; forwards extra args)
+odin run build -- run                 # Debug build & run sandbox/ (default)
+odin run build -- build               # Debug build sandbox/ (-debug -vet -strict-style)
+odin run build -- release             # Release build sandbox/ (-o:speed -no-bounds-check)
 odin run build -- example <name>      # Debug build & run examples/<name>
 odin run build -- clean               # Remove target/
 ```
-_(Note: the `shaders` subcommand in `build/main.odin` is a stub.)_
 
-Check diagnostics: `[DEP]` = import/dependency violation (relative or disallowed imports, unregistered `src/` package in `LIB_RULES`); `[PKG]` = package contract violation (missing `main`/`@(test)`, `main` in tests, missing `#+private`, or loose files in `require_subdirs` roots).
+Test flags: `-define:ODIN_TEST_NAMES=test_a,test_b` (filter), `-define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true` (leak/bad-free check).
 
-## Renderer Architecture
+## Package & Runner Boundaries
 
-- **Composition & scope:** `Renderer` owns `^Vk_Backend`, which embeds subsystems by value (`Vk_Device`, `Vk_Gpu_Allocator`, `Vk_Bindless_Heap`, `frames`, resource pools). Pass the narrowest handle/sub-struct (`Vk_Device`, `vk.Instance`), not `^Vk_Backend`. Keep `Vk_Backend` RHI-level.
-- **Handles & `Slot_Map`:** `resources.Handle` is a 64-bit `bit_field` (`idx:32 | gen:24 | tag:8`, `INVALID_HANDLE :: Handle{}`); derived handles use `distinct resources.Handle`. `resources.Slot_Map($H, $T)` stamps/checks `tag` per pool (`Handle_Tag` in `renderer.odin` uses non-zero tags `Display=1`, `Texture=2`, `Buffer=3`, `Pipeline=4` so `INVALID_HANDLE` never matches a pool and cross-pool casts are rejected). In `src/renderer/`, always create/emplace pools via `vk_resource_pool_create` and `vk_resource_pool_emplace` (`vk_backend.odin`, backed by `vk_handle_tag($H)` assertions) and roll back via `slot_map_remove` if subsequent `vk_*_init` fails; `^T` pointers from `slot_map_get` invalidate on growth or removal.
-- **Textures vs. Images:** Public APIs use `resources.Texture` (including swapchain backbuffers via `display_get_texture`, detected by `is_display_handle` in `display.odin` and resolved via `vk_texture_resolve` + `vk_display_get_current_texture`). Project-defined Vulkan texture symbols use `Texture` (`Vk_Texture`, `Vk_Swapchain_Texture`, `Vk_Texture_Ref`); reserve `Image` strictly for raw `vendor:vulkan` types (`vk.Image`, `vk.ImageView`, etc.). Swapchain images are wrapped with `vk_texture_init_external` (`is_external = true`). `vk_texture_normalize_desc` validates `mip_levels` against `floor(log2(max_dim)) + 1`, and `vk_texture_normalize_subresource` rejects `sub.format != desc.format` (no `.MUTABLE_FORMAT` flag yet).
-- **Display, Swapchain & Sync:** `Vk_Backend.frame_count` is monotonic `u64` (`frame_count % MAX_FRAMES_IN_FLIGHT`). `Vk_Display` owns `vk.SurfaceKHR`, per-frame acquire semaphores (`texture_available_sems[MAX_FRAMES_IN_FLIGHT]`), and `Vk_Swapchain`; each `Vk_Swapchain_Texture` owns a per-image `render_finished` semaphore. `vk_surface_create`/`vk_surface_destroy` live in `vk_display.odin` (package-private, reused by `vk_device.odin` for the startup probe surface). Minimized surfaces (`0x0` extent, including `requested == 0` when `caps.currentExtent == max(u32)` on Wayland) cleanly zero `Vk_Swapchain` (`handle == 0`) while preserving `Vk_Display.format`; recreation is deferred via `needs_recreate` (`vk_display_resize`, `SUBOPTIMAL_KHR`, `OUT_OF_DATE_KHR`).
-- **Exclusive queues & explicit barriers:** All images—including swapchains—use `sharingMode = .EXCLUSIVE`. Queue-family ownership transfers (when graphics != present queue family) and `synchronization2` layout/memory barriers are handled explicitly by the render graph via `Vk_Texture_State`. Because `vk_display_present` resets `state.stage`/`access` (preserving `layout` and `queue_family`), the first post-acquire barrier must include the acquire semaphore wait stage in `srcStageMask`.
-- **Capabilities & cross-platform:** Optional RT extensions and MoltenVK `VK_KHR_portability_subset` are probed into `Vk_Device.physical_caps`; validation layers fall back gracefully when absent. All `src/` and `build/` packages are checked against `windows_amd64`, `linux_amd64`, and `darwin_arm64`. Guard OS-specific code with `when ODIN_OS == ...`.
+```text
+window ──▶ surface ◀── renderer ──▶ resources
+```
 
-## Coding Style & Conventions
+Enforced by `build/check_libs.odin` (`LIB_RULES`, `-collection:umbward=src`) and `build/check_runners.odin` (`RUNNER_ROOTS`):
 
-- **Formatting & checks:** 4 spaces, no tabs (`odinfmt.json`); must pass `odin run build -- check` (`-vet -strict-style`). Keep polymorphic `struct($H, $T: typeid)` headers under 100 chars or wrap with `// odinfmt: disable` (`odinfmt` strips the required trailing comma when wrapping).
-- **Bit-packed types:** Prefer Odin `bit_field` over manual shifts/masks.
-- **Visibility:** Use `#+private package` on internal `vk_*.odin` files, `@(private="package")` for internal items in public-API files (`renderer.odin`, `display.odin`), and `@(private="file")` only for strictly file-local helpers (not helpers shared across `vk_*.odin` like `vk_surface_*` or `vk_texture_format_*`). Never prefix struct fields with `_`.
-- **Naming:** `Ada_Case` types/enums, `snake_case` procs/vars, `SCREAMING_SNAKE_CASE` constants, `vk_`/`Vk_` backend prefix. Procs are `noun_verb` (primary package type omits package noun, e.g. `renderer.create`). Use `init`/`destroy` for in-place pointer initialization (`vk_device_init`), `create`/`destroy` for returning values/handles (`display_create`).
-- **Parameters:** Pass `^T` *only* when mutated; pass read-only values by value. Order subject-first: `(subject, deps..., inputs..., allocator)` for in-place struct procs (matching `<noun>` in `<noun>_<verb>`), and `(manager, handle, inputs..., allocator)` for handle-based APIs. Order dependencies in decreasing scope (e.g., `dev` before `gpu_alloc`) so defaulted inputs and `allocator` sit cleanly at the end. Multi-field creation/init procs take a `*_Desc` struct.
-- **Errors & cleanup:** Define `Error :: enum u8 { None, ... }` and return `(res, err)` or `err: Error`. Use named `err: Error` with `defer if err != .None { ..._destroy(...) }` and `or_return` for rollback (watch out for zero-valued named status returns when using `or_return` alongside status enums—return an explicit error status instead). Make `*_destroy` nil- and partial-init-safe and zero pointer targets at the end (`s^ = {}`).
-- **Allocators:** Pass `allocator := context.allocator` last and use it directly—do **not** guard with `allocator.procedure != nil ? allocator : context.allocator` unless necessary (e.g., calling `allocator.procedure(...)` directly); let nil allocators fail. (Only optional `allocator` fields on `*_Desc` structs may default on `procedure == nil`.) Use `context.temp_allocator` for ephemeral scratch.
+| Directory | Allowed non-`core:`/`base:` imports | Role & Rules |
+| --- | --- | --- |
+| `src/surface/` | *(none)* | OS surface handles (Win32/X11/Wayland/Cocoa) |
+| `src/resources/` | *(none)* | Generational handles, `Slot_Map`, GPU resource descriptors |
+| `src/window/` | `umbward:surface`, `vendor:sdl3` | SDL3 windowing, input, events, surface extraction |
+| `src/renderer/` | `umbward:surface`, `umbward:resources`, `vendor:vulkan` (`vk_*.odin` only) | Public backend-agnostic API + package-private Vulkan backend |
+| `build/` | *(none)* | Executable (`main`); standalone build orchestrator |
+| `sandbox/`, `examples/` | `umbward:*` | Executable (`main`); `examples/` has `require_subdirs = false`, though `example <name>` builds `examples/<name>` |
+| `tests/` | `umbward:*` | Test packages (`-no-entry-point`): `>= 1 @(test)` proc, no `main` |
+
+Runner file rules (`build/`, `sandbox/`, `examples/`, `tests/`):
+- Every `.odin` file must declare `#+private package` or `#+private file`; relative and `vendor:*` imports are forbidden.
+- With `#+private file`, annotate `main` with `@(private = "package")` (`@(test)` procs do **not** need it).
+
+## Odin Conventions
+
+- **`odinfmt` caveat:** Keep polymorphic `struct($H, $T: typeid)` headers <100 chars or wrap with `// odinfmt: disable` (`odinfmt` drops the required trailing comma when wrapping).
+- **Bit-packed types:** Prefer `bit_field` over manual shifts/masks.
+- **Visibility:** `#+private package` on `vk_*.odin`; `@(private = "package")` on internal items in public files (`renderer.odin`, `display.odin`); `@(private = "file")` **only** for strictly file-local helpers—never cross-file helpers (`vk_surface_*`, `vk_texture_format_*`).
+- **Naming:** `Ada_Case` types/enums, `snake_case` procs/vars, `SCREAMING_SNAKE_CASE` constants, `vk_`/`Vk_` backend prefix.
+  - Procs: `noun_verb`, omitting primary package noun (`renderer.create`, `window.poll_event`).
+  - Lifecycle: `init`/`destroy` for in-place pointer init (`vk_device_init`); `create`/`destroy` for returning values/handles (`display_create`).
+  - Multi-field creation/init procs take `*_Desc` (or `Desc` for a package's primary type, e.g., `window.Desc`).
+- **Parameters:** Pass `^T` **only** when mutated (read-only by value). Order `(subject, deps..., inputs..., allocator)` with `deps` in decreasing scope, or `(manager, handle, inputs..., allocator)` for handle APIs:
+  ```odin
+  vk_texture_init :: proc(tex: ^Vk_Texture, dev: Vk_Device, gpu_alloc: ^Vk_Gpu_Allocator, desc: resources.Texture_Desc, allocator := context.allocator) -> (err: Error)
+  ```
+- **Errors & cleanup:**
+  - Define `Error :: enum u8 { None, ... }` and return `(res, err)` or `err: Error`.
+  - Roll back partial init with named `err: Error`, `defer if err != .None { ..._destroy(...) }`, and `or_return`.
+  - **Status+Error pitfall:** When returning `(status, err)` where `status`'s zero value is `.Ok` (e.g., `Vk_Display_Acquire_Status`), never use `or_return`—return an explicit failure status:
+    ```odin
+    if recreate_err := vk_display_recreate_swapchain(disp, dev); recreate_err != .None {
+        return .Out_Of_Date, recreate_err
+    }
+    ```
+  - Make every `*_destroy` nil-/partial-init-safe and zero pointer targets at the end (`s^ = {}`).
+- **Allocators:** Pass `allocator := context.allocator` last and use it directly—never guard with `allocator.procedure != nil ? allocator : context.allocator`, except when calling `allocator.procedure(...)` directly or defaulting an optional `*_Desc.allocator` field. Use `context.temp_allocator` for scratch.
+- **Cross-platform:** `check` cross-checks `src/` and `build/` on `windows_amd64`, `linux_amd64`, and `darwin_arm64`. Guard OS-specific logic **and** OS-specific struct field types with `when ODIN_OS == ...` (e.g., `Window_Metal_View` in `src/window/window.odin`).
 - **Commits:** Conventional Commits (`feat(scope):`, `refactor(scope):`, `test(scope):`, `wip(scope):`, `chore:`, `build:`).
+
+## Renderer Invariants (Scope: `src/renderer/`)
+
+- **Composition & scope:** `Renderer` owns `^Vk_Backend`, embedding subsystems by value. Keep `Vk_Backend` RHI-level; pass the narrowest sub-struct (`Vk_Device`, `vk.Instance`), reserving `^Vk_Backend` for `vk_backend_*` procs.
+- **Stubbed subsystems (not yet wired up):** commands, render graph, GPU allocator (`vk_memory.odin`), buffers/bindless/deletion (`vk_resources.odin`), pipelines (`vk_pipeline.odin`), and `vk_frames_*`.
+- **Vulkan Odin handle/teardown rules:**
+  - Dispatchable handles (`vk.Instance`, `vk.PhysicalDevice`, `vk.Device`, `vk.Queue`, `vk.CommandBuffer`) compare to `nil`; non-dispatchable handles (`vk.SurfaceKHR`, `vk.SwapchainKHR`, `vk.Image`, `vk.ImageView`, `vk.Semaphore`, `vk.Fence`, etc.) compare to `0`.
+  - Guard `vk.Destroy* != nil` in `*_destroy` procs—partial init can fail before `vk.load_proc_addresses_*` runs.
+- **Handles & `Slot_Map`:**
+  - `resources.Handle` is a 64-bit `bit_field` (`idx:32 | gen:24 | tag:8`, `INVALID_HANDLE :: Handle{}`); derived handles are `distinct resources.Handle`.
+  - Register a unique non-zero `Handle_Tag` in `renderer.odin` and map it in `vk_handle_tag` (`vk_backend.odin`) for every resource pool.
+  - Always create/emplace pools via `vk_resource_pool_create` / `vk_resource_pool_emplace` (`vk_backend.odin`), and roll back via `resources.slot_map_remove` if `vk_*_init` fails.
+  - Never hold `^T` pointers from `slot_map_get` across pool growth or removal.
+- **Textures:**
+  - Swapchain backbuffers are exposed as `resources.Texture` via Display-tagged handles (`display_get_texture`, detected by `is_display_handle`, backed by `vk_display_get_current_texture`).
+  - Wrap externally owned swapchain images with `vk_texture_init_external` (`is_external = true`).
+  - Sub-views do not support format reinterpretation yet (no `.MUTABLE_FORMAT`).
+- **Display, Swapchain & Sync:**
+  - `Vk_Backend.frame_count` is monotonic `u64` (frame slot = `frame_count % MAX_FRAMES_IN_FLIGHT`).
+  - `Vk_Display` owns `vk.SurfaceKHR`, per-frame `texture_available_sems`, and `Vk_Swapchain`; each `Vk_Swapchain_Texture` owns a per-image `render_finished` semaphore.
+  - On minimized `0x0` extents (including `requested == 0` when `caps.currentExtent == max(u32)` on Wayland), zero `Vk_Swapchain` (`handle == 0`) while preserving `Vk_Display.format`.
+  - Defer swapchain recreation via `needs_recreate` on `vk_display_resize`, `SUBOPTIMAL_KHR`, and `OUT_OF_DATE_KHR`.
+- **Queues & Barriers:**
+  - All images—including swapchains—use `sharingMode = .EXCLUSIVE`.
+  - The render graph *(stubbed)* owns QFOT (`graphics != present`) and `synchronization2` barriers via `Vk_Texture_State`.
+  - **Post-acquire barrier invariant:** `vk_display_present` resets `state.stage` and `state.access` (preserving `layout` and `queue_family`), so the first post-acquire barrier **must** include the acquire semaphore wait stage in `srcStageMask`.
+- **Capabilities:** Probe optional RT extensions and MoltenVK `VK_KHR_portability_subset` into `Vk_Device.physical_caps`; fall back gracefully when validation layers are absent.
