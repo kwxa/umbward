@@ -14,6 +14,9 @@ Error :: enum u8 {
     Invalid_Resource,
     Shader_Create_Failed,
     Pipeline_Create_Failed,
+    Command_Failed,
+    Submit_Failed,
+    Sync_Failed,
 }
 
 Renderer_Desc :: struct {
@@ -31,6 +34,9 @@ Renderer :: struct {
 Buffer_Address :: distinct u64
 Bindless_Index :: distinct u32
 
+// This can be thought of as a pool discriminator.
+// It tells you which backing pool the `Handle` belongs to so that a `Handle` cannot
+// belong to multiple pools at once.
 @(private = "package")
 Handle_Tag :: enum u8 {
     None     = 0, // Matches resources.INVALID_HANDLE

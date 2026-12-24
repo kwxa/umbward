@@ -88,7 +88,7 @@ Runner file rules (`build/`, `sandbox/`, `examples/`, `tests/`):
   - Always create/emplace pools via `vk_resource_pool_create` / `vk_resource_pool_emplace` (`vk_backend.odin`), and roll back via `resources.slot_map_remove` if `vk_*_init` fails.
   - Never hold `^T` pointers from `slot_map_get` across pool growth or removal.
 - **Textures:**
-  - Swapchain backbuffers are exposed as `resources.Texture` via Display-tagged handles (`display_get_texture`, detected by `is_display_handle`, backed by `vk_display_get_current_texture`).
+  - Swapchain backbuffers are exposed as `resources.Texture` via Display-tagged handles (`display_get_texture`, detected by `texture_is_display_backed`, backed by `vk_display_get_current_texture`).
   - Wrap externally owned swapchain images with `vk_texture_init_external` (`is_external = true`).
   - Sub-views do not support format reinterpretation yet (no `.MUTABLE_FORMAT`).
 - **Display, Swapchain & Sync:**

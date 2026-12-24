@@ -56,6 +56,21 @@ display_resize :: proc(r: ^Renderer, disp: Display, width, height: u32) {
     }
 }
 
+/*
+Return a stable `resources.Texture` proxy handle representing `disp`'s swapchain
+backbuffer so the display can be passed into rendergraph passes and other
+texture-accepting APIs uniformly alongside regular GPU textures.
+
+The returned handle remains valid across frames and swapchain resizes,
+resolving internally into whichever swapchain image is acquired for the current frame.
+
+Inputs:
+- disp (`Display`): Display handle to expose as a texture
+
+Returns:
+- tex (`Texture`): Display-backed texture proxy handle, or `{}` if `disp` is not Display-tagged
+- ok (`bool`): `true` if `disp` carries `Handle_Tag.Display` and `false` otherwise
+*/
 display_get_texture :: proc(disp: Display) -> (tex: resources.Texture, ok: bool) {
     if disp.tag != u8(Handle_Tag.Display) {
         return {}, false
@@ -94,7 +109,19 @@ display_get_extent :: proc(r: Renderer, disp: Display) -> (width, height: u32, o
     return 0, 0, false
 }
 
+/*
+Report whether `handle` is a Display-backed swapchain proxy returned by `display_get_texture`
+rather than a regular texture from the texture pool.
+
+Checks only the `handle`'s `Handle_Tag` bits and does NOT validate pool liveness.
+
+Inputs:
+- handle (`Texture`): Texture handle to inspect
+
+Returns:
+- (`bool`): `true if the `handle` carries `Handle_Tag.Display`; `false` otherwise
+*/
 @(private = "package")
-is_display_handle :: proc(handle: resources.Texture) -> bool {
+texture_is_display_backed :: proc(handle: resources.Texture) -> bool {
     return resources.Handle(handle).tag == u8(Handle_Tag.Display)
 }

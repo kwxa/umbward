@@ -19,6 +19,7 @@ Vk_Texture_Ref :: struct {
     image:  vk.Image,
     view:   vk.ImageView,
     format: vk.Format,
+    extent: vk.Extent2D,
     aspect: vk.ImageAspectFlags,
     state:  ^Vk_Texture_State,
 }
@@ -189,11 +190,36 @@ vk_texture_destroy :: proc(tex: ^Vk_Texture, dev: Vk_Device, gpu_alloc: ^Vk_Gpu_
     tex^ = {}
 }
 
-// Resolve a public texture or display handle to an ephemeral `Vk_Texture_Ref`
-// for the current frame/recording scope
-// TODO: Revise arguments so this does not take `^Vk_Backend` directly
+/*
+Resolve a public `resources.Texture` handle into an ephemeral `Vk_Texture_Ref`
+containing concrete Vulkan handles, subresource view, extent, and mutable sync
+state needed to emit barriers, configure rendering attachments, or record transfer commands.
+
+Handles both regular GPU textures and Display swapchain proxy handles returned by `display_get_texture`.
+For Display-tagged handles, resolves to the swapchain image acquired for the current frame.
+
+Inputs:
+- dev (`Vk_Device`): Logical device used if a non-default subresource `vk.ImageView` must be lazily created.
+- displays (`^Slot_Map(Display, Vk_Display)`): Display pool queried when `handle` is Display-tagged
+- textures (`^Slot_Map(Texture, Vk_Texture)`): Texture pool queried for regular texture handles
+- handle (`Texture`): Public texture handle (can be regular texture or Display proxy)
+- sub (`Texture_Subresource`): Target mip/layer slice; defaults to `{}` (the full texture's `default_view`)
+
+Returns:
+- ref (`Vk_Texture_Ref`): Non-owning reference borrowing into `displays`/`textures`,
+  valid only for the current frame/recording scope.
+- err (`Error`):
+  - `.None` on success
+  - `.Display_Not_Found` if a Display handle is unknown
+  - `.Invalid_Resource` if a texture handle is unknown
+  - `.Invalid_Resource` if display is minimized or unacquired
+  - `.Invalid_Resource` if `sub` is invalid
+  - `.Out_Of_Memory` if creating a cached sub-view fails
+*/
 vk_texture_resolve :: proc(
-    b: ^Vk_Backend,
+    dev: Vk_Device,
+    displays: ^resources.Slot_Map(Display, Vk_Display),
+    textures: ^resources.Slot_Map(resources.Texture, Vk_Texture),
     handle: resources.Texture,
     sub: resources.Texture_Subresource = {},
 ) -> (
@@ -201,8 +227,12 @@ vk_texture_resolve :: proc(
     err: Error,
 ) {
     tex: ^Vk_Texture
-    if is_display_handle(handle) {
-        disp, ok := resources.slot_map_get(&b.displays, Display(handle))
+    // If the handle's texture is backed by a `Display` ...
+    if texture_is_display_backed(handle) {
+        if displays == nil {
+            return {}, .Display_Not_Found
+        }
+        disp, ok := resources.slot_map_get(displays, Display(handle))
         if !ok {
             return {}, .Display_Not_Found
         }
@@ -211,18 +241,25 @@ vk_texture_resolve :: proc(
             return {}, .Invalid_Resource
         }
     } else {
+        if textures == nil {
+            return {}, .Invalid_Resource
+        }
         ok: bool
-        tex, ok = resources.slot_map_get(&b.textures, handle)
+        tex, ok = resources.slot_map_get(textures, handle)
         if !ok {
             return {}, .Invalid_Resource
         }
     }
 
-    view := vk_texture_get_view(tex, b.device, sub) or_return
+    view := vk_texture_get_view(tex, dev, sub) or_return
     return {
             image = tex.image,
             view = view,
             format = tex.format,
+            extent = {
+                width = max(tex.desc.width >> sub.base_mip, 1),
+                height = max(tex.desc.height >> sub.base_mip, 1),
+            },
             aspect = vk_texture_aspect_mask(tex.desc.format),
             state = &tex.state,
         },
