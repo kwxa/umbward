@@ -36,12 +36,11 @@ just
 
 | Command | Description |
 | --- | --- |
-| `just` / `just run` | Debug build and run `sandbox/` (default) |
-| `just build` | Debug build `sandbox/` (`-debug -vet -strict-style`) |
-| `just release` | Release build `sandbox/` (`-o:speed -no-bounds-check -disable-assert`) |
+| `just` / `just run [--release]` | Build and run `sandbox/` (default: debug; `--release` for optimized build) |
+| `just build [--release]` | Build `sandbox/` (debug: `-debug -vet -strict-style`; `--release`: `-o:speed -no-bounds-check -disable-assert`) |
+| `just example <name> [--release]` | Build and run `examples/<name>` (default: debug; `--release` for optimized build) |
 | `just check` | Enforce package boundaries and cross-check Windows, Linux, and macOS |
 | `just test [odin-args...]` | Run unit tests in `tests/` (`-debug -vet -strict-style`, fails on memory leaks/bad frees) |
-| `just example <name>` | Debug build and run `examples/<name>` |
 | `just clean` | Clean build outputs in `target/` |
 
 <details>

@@ -15,13 +15,12 @@ Cross-platform **Odin** game/rendering engine (`vendor:vulkan`, `vendor:sdl3`), 
 Run from repository root (`justfile` wraps `odin run build -out:target/build[.exe] -- <cmd>`, keeping the temporary runner binary out of the repo root; without `just`, ensure `target/` exists and invoke `odin run build -out:target/build -- <cmd>` directly):
 
 ```sh
-just check               # LIB_RULES + RUNNER_ROOTS + cross-check src/&build/ (win/linux/darwin) + host-check runners
-just test [odin-args...] # Run unit tests in tests/ (-debug -vet -strict-style -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true; forwards extra args)
-just run                 # Debug build & run sandbox/ (default for bare `just`)
-just build               # Debug build sandbox/ (-debug -vet -strict-style)
-just release             # Release build sandbox/ (-o:speed -no-bounds-check -disable-assert)
-just example <name>      # Debug build & run examples/<name>
-just clean               # Clean target/ (clears entries safely when invoked from target/build[.exe])
+just check                      # LIB_RULES + RUNNER_ROOTS + cross-check src/&build/ (win/linux/darwin) + host-check runners
+just test [odin-args...]        # Run unit tests in tests/ (-debug -vet -strict-style -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true; forwards extra args)
+just run [--release]            # Build & run sandbox/ (default for bare `just`; debug: -debug -vet -strict-style, --release: -o:speed -no-bounds-check -disable-assert)
+just build [--release]          # Build sandbox/ (debug by default; --release for optimized build)
+just example <name> [--release] # Build & run examples/<name> (debug by default; --release for optimized build)
+just clean                      # Clean target/ (clears entries safely when invoked from target/build[.exe])
 ```
 
 Test flags: `-define:ODIN_TEST_NAMES=test_a,test_b` (filter), `-define:ODIN_TEST_ALWAYS_REPORT_MEMORY=true` (always print memory stats), `-define:ODIN_TEST_FAIL_ON_BAD_MEMORY=false` (override default leak/bad-free failure).

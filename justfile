@@ -3,21 +3,17 @@ set windows-shell := ["cmd.exe", "/c"]
 exe_ext := if os_family() == "windows" { ".exe" } else { "" }
 runner := "target/build" + exe_ext
 
-# Debug build and run sandbox (default)
-run: _ensure-target
-    @odin run build -out:{{runner}} -- run
+# Build and run sandbox (default; pass --release for release mode)
+run *args: _ensure-target
+    @odin run build -out:{{runner}} -- run {{args}}
 
-# Debug build sandbox
-build: _ensure-target
-    @odin run build -out:{{runner}} -- build
+# Build sandbox (pass --release for release mode)
+build *args: _ensure-target
+    @odin run build -out:{{runner}} -- build {{args}}
 
-# Release build sandbox
-release: _ensure-target
-    @odin run build -out:{{runner}} -- release
-
-# Debug build and run examples/<name>
-example name: _ensure-target
-    @odin run build -out:{{runner}} -- example {{name}}
+# Build and run examples/<name> (pass --release for release mode)
+example name *args: _ensure-target
+    @odin run build -out:{{runner}} -- example {{name}} {{args}}
 
 # Compile modified shaders
 shaders: _ensure-target

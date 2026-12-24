@@ -29,24 +29,20 @@ main :: proc() {
 
     switch cmd {
     case "run":
-        exe := build_package("sandbox", "sandbox", .Debug)
+        mode := parse_build_mode(args[1:], "Usage: odin run build -- run [--release]")
+        exe := build_package("sandbox", "sandbox", mode)
         run_cmd({exe})
     case "build":
-        build_package("sandbox", "sandbox", .Debug)
-    case "release":
-        build_package("sandbox", "sandbox", .Release)
+        mode := parse_build_mode(args[1:], "Usage: odin run build -- build [--release]")
+        build_package("sandbox", "sandbox", mode)
     case "example":
-        if len(args) < 2 {
-            fmt.eprintln("Usage: odin run build -- example <name>")
-            fail()
-        }
-        name := args[1]
+        name, mode := parse_example_args(args[1:])
         package_dir := fmt.tprintf("examples/%s", name)
         if !os.exists(package_dir) {
             fmt.eprintfln("Example not found: %s", package_dir)
             fail()
         }
-        exe := build_package(package_dir, name, .Debug)
+        exe := build_package(package_dir, name, mode)
         run_cmd({exe})
     case "shaders":
         fmt.println("NOT IMPLEMENTED YET")
@@ -56,7 +52,7 @@ main :: proc() {
     case "test":
         run_tests(args[1:])
     case "clean":
-        clean_target()
+        clean_build_out_dir()
     case "help", "-h", "--help":
         print_usage()
     case:
@@ -144,8 +140,9 @@ run_tests :: proc(extra_args: []string) {
     }
 }
 
+// Remove `BUILD_OUT_DIR`, or clear its entries safely when running from inside it.
 @(private = "file")
-clean_target :: proc() {
+clean_build_out_dir :: proc() {
     if !os.exists(BUILD_OUT_DIR) {
         return
     }
@@ -191,16 +188,61 @@ clean_target :: proc() {
     fmt.println("Cleaned target/")
 }
 
+// Parse optional `--release` flag for build/run commands (defaults to `.Debug`).
+@(private = "file")
+parse_build_mode :: proc(args: []string, usage: string) -> Build_Mode {
+    mode := Build_Mode.Debug
+    for arg in args {
+        switch arg {
+        case "--release":
+            mode = .Release
+        case:
+            fmt.eprintfln("Unknown option: %s", arg)
+            fmt.eprintln(usage)
+            fail()
+        }
+    }
+    return mode
+}
+
+// Parse example name and optional `--release` flag in any order (defaults to `.Debug`).
+@(private = "file")
+parse_example_args :: proc(args: []string) -> (name: string, mode: Build_Mode) {
+    USAGE :: "Usage: odin run build -- example <name> [--release]"
+    mode = .Debug
+    for arg in args {
+        if arg == "--release" {
+            mode = .Release
+        } else if strings.has_prefix(arg, "-") {
+            fmt.eprintfln("Unknown option: %s", arg)
+            fmt.eprintln(USAGE)
+            fail()
+        } else if len(name) == 0 {
+            name = arg
+        } else {
+            fmt.eprintfln("Unexpected argument: %s", arg)
+            fmt.eprintln(USAGE)
+            fail()
+        }
+    }
+    if len(name) == 0 {
+        fmt.eprintln(USAGE)
+        fail()
+    }
+    return name, mode
+}
+
 @(private = "file")
 print_usage :: proc() {
     fmt.println("Usage: odin run build -- <command>")
-    fmt.println("  run             Debug build and run sandbox (default)")
-    fmt.println("  build           Debug build sandbox")
-    fmt.println("  release         Release build sandbox")
-    fmt.println("  example <name>  Debug build and run examples/<name>")
-    fmt.println("  shaders         Compile shaders to target/shaders/ (not implemented yet)")
-    fmt.println("  check           Run package checks and cross-platform odin check")
-    fmt.println("  test            Run unit tests in tests/")
-    fmt.println("  clean           Remove target/ directory")
-    fmt.println("  help            Print help/usage information")
+    fmt.println("  run [--release]             Build and run sandbox (default: debug)")
+    fmt.println("  build [--release]           Build sandbox (default: debug)")
+    fmt.println("  example <name> [--release]  Build and run examples/<name> (default: debug)")
+    fmt.println(
+        "  shaders                     Compile shaders to target/shaders/ (not implemented yet)",
+    )
+    fmt.println("  check                       Run package checks and cross-platform odin check")
+    fmt.println("  test                        Run unit tests in tests/")
+    fmt.println("  clean                       Remove target/ directory")
+    fmt.println("  help                        Print help/usage information")
 }
