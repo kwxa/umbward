@@ -23,6 +23,9 @@ Vk_Physical_Candidate :: struct {
 }
 
 vk_device_physical_init :: proc(dev: ^Vk_Device, probe_surface: vk.SurfaceKHR) -> Error {
+    assert(dev != nil, "dev must be non-nil")
+    assert(dev.instance != nil, "dev.instance must be non-nil")
+
     devices, ok := vk_physical_enumerate(dev.instance, context.temp_allocator)
     if !ok {
         log.error("Failed to enumerate Vulkan physical devices")
@@ -75,6 +78,7 @@ vk_physical_enumerate :: proc(
     devices: []vk.PhysicalDevice,
     ok: bool,
 ) {
+    assert(instance != nil, "instance must be non-nil")
     count: u32
     if vk.EnumeratePhysicalDevices(instance, &count, nil) != .SUCCESS {
         return nil, false
@@ -97,6 +101,7 @@ vk_physical_evaluate :: proc(
     candidate: Vk_Physical_Candidate,
     eligible: bool,
 ) {
+    assert(physical != nil, "physical must be non-nil")
     props: vk.PhysicalDeviceProperties
     vk.GetPhysicalDeviceProperties(physical, &props)
 
@@ -113,7 +118,7 @@ vk_physical_evaluate :: proc(
 
     // Check required extensions and query optional capabilities
     if probe_surface != 0 {
-        if !vk_physical_has_extension(exts, vk.KHR_SWAPCHAIN_EXTENSION_NAME) {
+        if !vk_has_extension(exts, vk.KHR_SWAPCHAIN_EXTENSION_NAME) {
             return {}, false
         }
         if !vk_physical_surface_adequate(physical, probe_surface) {
@@ -149,6 +154,8 @@ vk_physical_query_features :: proc(
     caps: Vk_Physical_Capabilities,
     ok: bool,
 ) {
+    assert(physical != nil, "physical must be non-nil")
+
     // Core Vulkan 1.2/1.3 feature structs (always queried)
     features_13 := vk.PhysicalDeviceVulkan13Features {
         sType = .PHYSICAL_DEVICE_VULKAN_1_3_FEATURES,
@@ -164,19 +171,19 @@ vk_physical_query_features :: proc(
 
     // Ray-tracing extensions
     has_as_exts :=
-        vk_physical_has_extension(exts, vk.KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) &&
-        vk_physical_has_extension(exts, vk.KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME)
-    has_rq_ext := has_as_exts && vk_physical_has_extension(exts, vk.KHR_RAY_QUERY_EXTENSION_NAME)
+        vk_has_extension(exts, vk.KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) &&
+        vk_has_extension(exts, vk.KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME)
+    has_rq_ext := has_as_exts && vk_has_extension(exts, vk.KHR_RAY_QUERY_EXTENSION_NAME)
     has_rtp_ext :=
         has_as_exts &&
-        vk_physical_has_extension(exts, vk.KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME) &&
-        vk_physical_has_extension(exts, vk.KHR_PIPELINE_LIBRARY_EXTENSION_NAME)
+        vk_has_extension(exts, vk.KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME) &&
+        vk_has_extension(exts, vk.KHR_PIPELINE_LIBRARY_EXTENSION_NAME)
     has_pos_fetch_ext :=
         (has_rq_ext || has_rtp_ext) &&
-        vk_physical_has_extension(exts, vk.KHR_RAY_TRACING_POSITION_FETCH_EXTENSION_NAME)
+        vk_has_extension(exts, vk.KHR_RAY_TRACING_POSITION_FETCH_EXTENSION_NAME)
     has_maint1_ext :=
         (has_rq_ext || has_rtp_ext) &&
-        vk_physical_has_extension(exts, vk.KHR_RAY_TRACING_MAINTENANCE_1_EXTENSION_NAME)
+        vk_has_extension(exts, vk.KHR_RAY_TRACING_MAINTENANCE_1_EXTENSION_NAME)
 
     // Prepend ray-tracing extension feature structs to features_2.pNext
     as_features := vk.PhysicalDeviceAccelerationStructureFeaturesKHR {
@@ -252,7 +259,7 @@ vk_physical_query_features :: proc(
         (caps.ray_query || caps.ray_tracing_pipeline) &&
         has_maint1_ext &&
         bool(maint1_features.rayTracingMaintenance1)
-    caps.portability_subset = vk_physical_has_extension(exts, "VK_KHR_portability_subset")
+    caps.portability_subset = vk_has_extension(exts, "VK_KHR_portability_subset")
 
     return caps, true
 }
@@ -265,6 +272,7 @@ vk_physical_select_queues :: proc(
     queues: [Vk_Queue_Kind]Maybe(Vk_Queue),
     ok: bool,
 ) {
+    assert(physical != nil, "physical must be non-nil")
     count: u32
     vk.GetPhysicalDeviceQueueFamilyProperties(physical, &count, nil)
     if count == 0 {
@@ -376,6 +384,8 @@ vk_physical_score :: proc(
 ) -> (
     score: u64,
 ) {
+    assert(physical != nil, "physical must be non-nil")
+
     // Prioritize discrete GPUs over integrated GPUs
     #partial switch props.deviceType {
     case .DISCRETE_GPU:
@@ -439,6 +449,7 @@ vk_physical_score :: proc(
 
 @(private = "file")
 vk_physical_surface_adequate :: proc(physical: vk.PhysicalDevice, surface: vk.SurfaceKHR) -> bool {
+    assert(physical != nil, "physical must be non-nil")
     format_count: u32
     if vk.GetPhysicalDeviceSurfaceFormatsKHR(physical, surface, &format_count, nil) != .SUCCESS ||
        format_count == 0 {
@@ -459,6 +470,7 @@ vk_physical_queue_supports_present :: proc(
     family: Vk_Queue_Family,
     surface: vk.SurfaceKHR,
 ) -> bool {
+    assert(physical != nil, "physical must be non-nil")
     supported: b32
     if vk.GetPhysicalDeviceSurfaceSupportKHR(physical, u32(family), surface, &supported) !=
        .SUCCESS {
@@ -475,6 +487,7 @@ vk_physical_available_extensions :: proc(
     exts: []vk.ExtensionProperties,
     ok: bool,
 ) {
+    assert(physical != nil, "physical must be non-nil")
     count: u32
     if vk.EnumerateDeviceExtensionProperties(physical, nil, &count, nil) != .SUCCESS {
         return nil, false
@@ -487,14 +500,4 @@ vk_physical_available_extensions :: proc(
         return nil, false
     }
     return exts, true
-}
-
-@(private = "file")
-vk_physical_has_extension :: proc(available: []vk.ExtensionProperties, name: cstring) -> bool {
-    for &ext in available {
-        if cstring(&ext.extensionName[0]) == name {
-            return true
-        }
-    }
-    return false
 }

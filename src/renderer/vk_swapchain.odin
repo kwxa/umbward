@@ -37,7 +37,12 @@ vk_swapchain_recreate :: proc(
     format: resources.Texture_Format,
     err: Error,
 ) {
-    if dev.physical == nil || dev.logical == nil || sc == nil || desc.surface == 0 {
+    assert(sc != nil, "sc must be non-nil")
+    assert(
+        dev.physical != nil && dev.logical != nil,
+        "Vk_Device must be initialized before creating a swapchain",
+    )
+    if desc.surface == 0 {
         return .Undefined, .Invalid_Resource
     }
 
@@ -111,7 +116,7 @@ vk_swapchain_recreate :: proc(
     old_handle := sc.handle
     sc.handle = 0
     vk_swapchain_destroy_textures(sc, dev, allocator)
-    defer if old_handle != 0 && dev.logical != nil && vk.DestroySwapchainKHR != nil {
+    defer if old_handle != 0 && vk.DestroySwapchainKHR != nil {
         vk.DestroySwapchainKHR(dev.logical, old_handle, nil)
     }
 
@@ -227,6 +232,7 @@ vk_swapchain_destroy_textures :: proc(
     dev: Vk_Device,
     allocator: mem.Allocator,
 ) {
+    assert(sc != nil, "sc must be non-nil")
     if sc.textures != nil {
         for &tex in sc.textures {
             // Destroy texture
@@ -252,6 +258,7 @@ vk_swapchain_surface_formats :: proc(
     formats: []vk.SurfaceFormatKHR,
     ok: bool,
 ) {
+    assert(physical != nil, "physical must be non-nil")
     count: u32
     if vk.GetPhysicalDeviceSurfaceFormatsKHR(physical, surface, &count, nil) != .SUCCESS ||
        count == 0 {
@@ -274,6 +281,7 @@ vk_swapchain_present_modes :: proc(
     modes: []vk.PresentModeKHR,
     ok: bool,
 ) {
+    assert(physical != nil, "physical must be non-nil")
     count: u32
     if vk.GetPhysicalDeviceSurfacePresentModesKHR(physical, surface, &count, nil) != .SUCCESS ||
        count == 0 {

@@ -13,6 +13,8 @@ vk_device_instance_init :: proc(
     validation_enabled: bool,
     err: Error,
 ) {
+    assert(dev != nil, "dev must be non-nil")
+
     // Only support Vulkan 1.3 or higher
     loader_version: u32 = vk.API_VERSION_1_0
     if vk.EnumerateInstanceVersion != nil {
@@ -37,8 +39,8 @@ vk_device_instance_init :: proc(
     // Get surface extensions (skipped for headless)
     if surface.handle_is_valid(desc.preferred_surface) {
         platform_ext := vk_instance_surface_extension_name(desc.preferred_surface)
-        if !vk_instance_has_extension(available_exts, vk.KHR_SURFACE_EXTENSION_NAME) ||
-           !vk_instance_has_extension(available_exts, platform_ext) {
+        if !vk_has_extension(available_exts, vk.KHR_SURFACE_EXTENSION_NAME) ||
+           !vk_has_extension(available_exts, platform_ext) {
             log.errorf("Missing required Vulkan surface extension: %s", platform_ext)
             return false, .Surface_Create_Failed
         }
@@ -48,10 +50,7 @@ vk_device_instance_init :: proc(
 
     // Required for macOS (MoltenVK)
     when ODIN_OS == .Darwin {
-        if vk_instance_has_extension(
-            available_exts,
-            vk.KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME,
-        ) {
+        if vk_has_extension(available_exts, vk.KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME) {
             append(&extensions, vk.KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME)
             flags += {.ENUMERATE_PORTABILITY_KHR}
         }
@@ -61,7 +60,7 @@ vk_device_instance_init :: proc(
     if desc.validation_layers {
         available_layers, layer_ok := vk_instance_available_layers(context.temp_allocator)
         has_layer := layer_ok && vk_instance_has_layer(available_layers, VALIDATION_LAYER_NAME)
-        has_debug := vk_instance_has_extension(available_exts, vk.EXT_DEBUG_UTILS_EXTENSION_NAME)
+        has_debug := vk_has_extension(available_exts, vk.EXT_DEBUG_UTILS_EXTENSION_NAME)
 
         if has_layer && has_debug {
             append(&layers, VALIDATION_LAYER_NAME)
@@ -169,16 +168,6 @@ vk_instance_available_layers :: proc(
         return nil, false
     }
     return layers, true
-}
-
-@(private = "file")
-vk_instance_has_extension :: proc(available: []vk.ExtensionProperties, name: cstring) -> bool {
-    for &ext in available {
-        if cstring(&ext.extensionName[0]) == name {
-            return true
-        }
-    }
-    return false
 }
 
 @(private = "file")

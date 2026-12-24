@@ -104,6 +104,7 @@ check_runner_file :: proc(
 ) -> (
     violations: int,
 ) {
+    assert(summary != nil, "summary must be non-nil")
     file_bytes, err := os.read_entire_file_from_path(file_info.fullpath, context.temp_allocator)
     if err != nil {
         fmt.eprintfln("Failed to read file %s: %v", file_info.fullpath, err)
@@ -147,6 +148,7 @@ check_runner_import :: proc(
     allow_umbward: bool,
     file_fullpath: string,
 ) -> bool {
+    assert(imp != nil, "imp must be non-nil")
     imp_path := strings.trim(imp.fullpath, "\"`")
 
     // Disallow relative imports
@@ -191,6 +193,7 @@ check_runner_decls :: proc(
 ) -> (
     violations: int,
 ) {
+    assert(summary != nil, "summary must be non-nil")
     for decl in decls {
         violations += check_runner_stmt(decl, kind, file_fullpath, summary)
     }
@@ -199,13 +202,14 @@ check_runner_decls :: proc(
 
 @(private = "file")
 check_runner_stmt :: proc(
-    stmt: ^ast.Stmt,
+    stmt: ^ast.Stmt, // Optional: nil for absent AST sub-nodes (e.g. When_Stmt.else_stmt)
     kind: Runner_Kind,
     file_fullpath: string,
     summary: ^Runner_Summary,
 ) -> (
     violations: int,
 ) {
+    assert(summary != nil, "summary must be non-nil")
     if stmt == nil {
         return 0
     }

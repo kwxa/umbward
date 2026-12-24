@@ -48,7 +48,9 @@ vk_texture_init :: proc(
 ) -> (
     err: Error,
 ) {
-    if dev.logical == nil || tex == nil {return .Invalid_Resource}
+    assert(tex != nil, "tex must be non-nil")
+    assert(dev.logical != nil, "dev.logical must be non-nil")
+    assert(gpu_alloc != nil, "gpu_alloc must be non-nil")
 
     normalized, valid := vk_texture_normalize_desc(desc)
     if !valid {
@@ -125,13 +127,10 @@ vk_texture_init_external :: proc(
 ) -> (
     err: Error,
 ) {
-    // Prerequisite checks
-    if dev.logical == nil ||
-       tex == nil ||
-       ext_img == 0 ||
-       ext_fmt == .UNDEFINED ||
-       ext_width == 0 ||
-       ext_height == 0 {
+    assert(tex != nil, "tex must be non-nil")
+    assert(dev.logical != nil, "dev.logical must be non-nil")
+    tex_fmt := vk_texture_format_from_vk(ext_fmt)
+    if ext_img == 0 || tex_fmt == .Undefined || ext_width == 0 || ext_height == 0 {
         return .Invalid_Resource
     }
 
@@ -146,7 +145,7 @@ vk_texture_init_external :: proc(
             height = ext_height,
             depth = 1,
             mip_levels = 1,
-            format = vk_texture_format_from_vk(ext_fmt),
+            format = tex_fmt,
             dimension = .D2,
             usage = ext_usage,
         },
@@ -161,7 +160,11 @@ vk_texture_init_external :: proc(
     return .None
 }
 
-vk_texture_destroy :: proc(tex: ^Vk_Texture, dev: Vk_Device, gpu_alloc: ^Vk_Gpu_Allocator) {
+vk_texture_destroy :: proc(
+    tex: ^Vk_Texture,
+    dev: Vk_Device,
+    gpu_alloc: ^Vk_Gpu_Allocator, // Optional: nil for externally owned textures (`is_external == true`)
+) {
     if tex == nil {
         return
     }
@@ -218,8 +221,8 @@ Returns:
 */
 vk_texture_resolve :: proc(
     dev: Vk_Device,
-    displays: ^resources.Slot_Map(Display, Vk_Display),
-    textures: ^resources.Slot_Map(resources.Texture, Vk_Texture),
+    displays: ^resources.Slot_Map(Display, Vk_Display), // Optional: nil when resolving without a display pool (e.g. headless)
+    textures: ^resources.Slot_Map(resources.Texture, Vk_Texture), // Optional: nil when resolving without a texture pool
     handle: resources.Texture,
     sub: resources.Texture_Subresource = {},
 ) -> (
@@ -275,7 +278,8 @@ vk_texture_get_view :: proc(
     view: vk.ImageView,
     err: Error,
 ) {
-    if tex == nil || tex.image == 0 {
+    assert(tex != nil, "tex must be non-nil")
+    if tex.image == 0 {
         return 0, .Invalid_Resource
     }
     if sub == {} {
@@ -313,10 +317,7 @@ vk_texture_create_view :: proc(
     view: vk.ImageView,
     err: Error,
 ) {
-    // Prerequisite checks
-    if dev.logical == nil {
-        return 0, .Invalid_Resource
-    }
+    assert(dev.logical != nil, "dev.logical must be non-nil")
     format := sub.format != .Undefined ? vk_texture_format_to_vk(sub.format) : tex.format
     if format == .UNDEFINED {
         return 0, .Invalid_Resource

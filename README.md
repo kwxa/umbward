@@ -38,7 +38,7 @@ just
 | --- | --- |
 | `just` / `just run` | Debug build and run `sandbox/` (default) |
 | `just build` | Debug build `sandbox/` (`-debug -vet -strict-style`) |
-| `just release` | Release build `sandbox/` (`-o:speed -no-bounds-check`) |
+| `just release` | Release build `sandbox/` (`-o:speed -no-bounds-check -disable-assert`) |
 | `just check` | Enforce package boundaries and cross-check Windows, Linux, and macOS |
 | `just test [odin-args...]` | Run unit tests in `tests/` (`-debug -vet -strict-style`, fails on memory leaks/bad frees) |
 | `just example <name>` | Debug build and run `examples/<name>` |

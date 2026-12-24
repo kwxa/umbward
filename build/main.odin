@@ -37,7 +37,7 @@ main :: proc() {
         build_package("sandbox", "sandbox", .Release)
     case "example":
         if len(args) < 2 {
-            fmt.eprintln("Usage: odin run build.odin -file -- example <name>")
+            fmt.eprintln("Usage: odin run build -- example <name>")
             fail()
         }
         name := args[1]
@@ -84,7 +84,7 @@ build_package :: proc(package_dir, target_name: string, mode: Build_Mode) -> (ex
     case .Debug:
         append(&cmd, "-debug", "-vet", "-strict-style")
     case .Release:
-        append(&cmd, "-o:speed", "-no-bounds-check")
+        append(&cmd, "-o:speed", "-no-bounds-check", "-disable-assert")
     }
 
     run_cmd(cmd[:])
@@ -194,13 +194,13 @@ clean_target :: proc() {
 @(private = "file")
 print_usage :: proc() {
     fmt.println("Usage: odin run build -- <command>")
-    fmt.println("  run             Compile shaders, debug build, and run sandbox (default)")
-    fmt.println("  build           Compile shaders and debug build sandbox")
-    fmt.println("  release         Compile shaders and release build sandbox")
-    fmt.println("  example <name>  Build and run examples/<name>")
-    fmt.println("  shaders         Compile modified shaders to build/shaders/")
-    fmt.println("  check           Run odin check with -vet -strict-style")
-    fmt.println("  test            Run odin test on packages in tests/")
+    fmt.println("  run             Debug build and run sandbox (default)")
+    fmt.println("  build           Debug build sandbox")
+    fmt.println("  release         Release build sandbox")
+    fmt.println("  example <name>  Debug build and run examples/<name>")
+    fmt.println("  shaders         Compile shaders to target/shaders/ (not implemented yet)")
+    fmt.println("  check           Run package checks and cross-platform odin check")
+    fmt.println("  test            Run unit tests in tests/")
     fmt.println("  clean           Remove target/ directory")
     fmt.println("  help            Print help/usage information")
 }

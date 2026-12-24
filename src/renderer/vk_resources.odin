@@ -33,8 +33,8 @@ vk_bindless_heap_init :: proc(
     dev: Vk_Device,
     allocator := context.allocator,
 ) -> Error {
-    _ = heap
-    _ = dev
+    assert(heap != nil, "heap must be non-nil")
+    assert(dev.logical != nil, "dev.logical must be non-nil")
     _ = allocator
     return .None
 }

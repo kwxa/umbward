@@ -29,6 +29,8 @@ Vk_Device_Desc :: struct {
 }
 
 vk_device_init :: proc(dev: ^Vk_Device, desc: Vk_Device_Desc) -> (err: Error) {
+    assert(dev != nil, "dev must be non-nil")
+
     defer if err != .None {
         vk_device_destroy(dev)
     }
@@ -90,14 +92,26 @@ vk_device_destroy :: proc(dev: ^Vk_Device) {
     dev^ = {}
 }
 
+// Safe to call during partial-init teardown when `dev.logical` or `vk.DeviceWaitIdle` is nil
 vk_device_wait_idle :: proc(dev: Vk_Device) {
     if dev.logical != nil && vk.DeviceWaitIdle != nil {
         vk.DeviceWaitIdle(dev.logical)
     }
 }
 
+vk_has_extension :: proc(available: []vk.ExtensionProperties, name: cstring) -> bool {
+    for &ext in available {
+        if cstring(&ext.extensionName[0]) == name {
+            return true
+        }
+    }
+    return false
+}
+
 @(private = "file")
 vk_device_library_load :: proc(dev: ^Vk_Device) -> Error {
+    assert(dev != nil, "dev must be non-nil")
+
     when ODIN_OS == .Windows {
         LIB_NAMES :: [?]string{"vulkan-1.dll"}
         SDK_LIB_SUBDIR :: "Bin"
@@ -190,6 +204,9 @@ vk_device_library_load :: proc(dev: ^Vk_Device) -> Error {
 
 @(private = "file")
 vk_device_logical_init :: proc(dev: ^Vk_Device) -> Error {
+    assert(dev != nil, "dev must be non-nil")
+    assert(dev.physical != nil, "dev.physical must be non-nil")
+
     // Deduplicate queue families so we have 1 queue per unique family
     queue_priority: f32 = 1.0
     queue_infos: [len(Vk_Queue_Kind)]vk.DeviceQueueCreateInfo

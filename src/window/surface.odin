@@ -4,9 +4,7 @@ import "umbward:surface"
 import "vendor:sdl3"
 
 surface_handle :: proc(win: Window) -> (surface.Handle, Error) {
-    if win.handle == nil {
-        return nil, .Surface_Handle_Failed
-    }
+    ensure(win.handle != nil, "Window must be initialized")
 
     handle: surface.Handle
 
@@ -52,6 +50,7 @@ surface_handle :: proc(win: Window) -> (surface.Handle, Error) {
             return nil, .Unsupported_Platform
         }
     } else when ODIN_OS == .Darwin {
+        ensure(win.metal_view != nil, "Window metal_view must be initialized")
         handle = surface.Cocoa_Handle {
             metal_layer = sdl3.Metal_GetLayer(win.metal_view),
         }

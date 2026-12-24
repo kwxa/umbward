@@ -19,9 +19,7 @@ Display_Desc :: struct {
 }
 
 display_create :: proc(r: ^Renderer, desc: Display_Desc) -> (disp: Display, err: Error) {
-    if r == nil || r.backend == nil {
-        return {}, .Invalid_Resource
-    }
+    ensure(r != nil && r.backend != nil, "Renderer must be non-nil and initialized")
 
     disp_handle, vk_disp := vk_resource_pool_emplace(&r.backend.displays) or_return
 
@@ -47,9 +45,7 @@ display_destroy :: proc(r: ^Renderer, disp: Display) {
 }
 
 display_resize :: proc(r: ^Renderer, disp: Display, width, height: u32) {
-    if r == nil || r.backend == nil {
-        return
-    }
+    ensure(r != nil && r.backend != nil, "Renderer must be non-nil and initialized")
 
     if vk_disp, ok := vk_backend_get_display(r.backend, disp); ok {
         vk_display_resize(vk_disp, width, height)
@@ -68,11 +64,12 @@ Inputs:
 - disp (`Display`): Display handle to expose as a texture
 
 Returns:
-- tex (`Texture`): Display-backed texture proxy handle, or `{}` if `disp` is not Display-tagged
-- ok (`bool`): `true` if `disp` carries `Handle_Tag.Display` and `false` otherwise
+- tex (`Texture`): Display-backed texture proxy handle, or `{}` if `disp` is invalid or not Display-tagged
+- ok (`bool`): `true` if `disp` has a non-zero generation and carries `Handle_Tag.Display`; `false` otherwise
 */
 display_get_texture :: proc(disp: Display) -> (tex: resources.Texture, ok: bool) {
-    if disp.tag != u8(Handle_Tag.Display) {
+    h := resources.Handle(disp)
+    if h.gen == 0 || h.tag != u8(Handle_Tag.Display) {
         return {}, false
     }
 
@@ -86,9 +83,7 @@ display_get_format :: proc(
     fmt: resources.Texture_Format,
     ok: bool,
 ) {
-    if r.backend == nil {
-        return .Undefined, false
-    }
+    assert(r.backend != nil, "Renderer must be initialized")
 
     if vk_disp, get_ok := vk_backend_get_display(r.backend, disp); get_ok {
         return vk_disp.format, true
@@ -98,9 +93,7 @@ display_get_format :: proc(
 }
 
 display_get_extent :: proc(r: Renderer, disp: Display) -> (width, height: u32, ok: bool) {
-    if r.backend == nil {
-        return 0, 0, false
-    }
+    assert(r.backend != nil, "Renderer must be initialized")
 
     if vk_disp, get_ok := vk_backend_get_display(r.backend, disp); get_ok {
         return vk_disp.swapchain.extent.width, vk_disp.swapchain.extent.height, true
@@ -119,7 +112,7 @@ Inputs:
 - handle (`Texture`): Texture handle to inspect
 
 Returns:
-- (`bool`): `true if the `handle` carries `Handle_Tag.Display`; `false` otherwise
+- (`bool`): `true` if `handle` carries `Handle_Tag.Display`; `false` otherwise
 */
 @(private = "package")
 texture_is_display_backed :: proc(handle: resources.Texture) -> bool {

@@ -51,6 +51,8 @@ Example:
     }
 */
 poll_event :: proc(win: ^Window) -> (ev: Event, ok: bool) {
+    assert(win != nil && win.handle != nil, "Window must be non-nil and initialized")
+
     sdl_ev: sdl3.Event
     for sdl3.PollEvent(&sdl_ev) {
         #partial switch sdl_ev.type {

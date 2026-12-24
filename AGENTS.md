@@ -19,7 +19,7 @@ just check               # LIB_RULES + RUNNER_ROOTS + cross-check src/&build/ (w
 just test [odin-args...] # Run unit tests in tests/ (-debug -vet -strict-style -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true; forwards extra args)
 just run                 # Debug build & run sandbox/ (default for bare `just`)
 just build               # Debug build sandbox/ (-debug -vet -strict-style)
-just release             # Release build sandbox/ (-o:speed -no-bounds-check)
+just release             # Release build sandbox/ (-o:speed -no-bounds-check -disable-assert)
 just example <name>      # Debug build & run examples/<name>
 just clean               # Clean target/ (clears entries safely when invoked from target/build[.exe])
 ```
@@ -61,6 +61,13 @@ Runner file rules (`build/`, `sandbox/`, `examples/`, `tests/`):
   ```odin
   vk_texture_init :: proc(tex: ^Vk_Texture, dev: Vk_Device, gpu_alloc: ^Vk_Gpu_Allocator, desc: resources.Texture_Desc, allocator := context.allocator) -> (err: Error)
   ```
+- **Pointer & handle preconditions (`assert` / `ensure` / `if`):** Never return an `Error`/`ok` or silently no-op for caller-bug `nil` pointers or dispatchable handles. Document non-nil preconditions at the top of every proc:
+  - **`assert` (default):** Use `assert(x != nil, "<param> must be non-nil")` across all public and private procs—including containers, getters, polling, and internal `vk_*` constructors/helpers—even when callers already checked or deref would immediately crash.
+  - **`ensure` (rare):** Use `ensure(x != nil, "<clear message>")` **only** at non-hot public lifecycle/FFI boundaries (`display_create`, `display_resize`, `renderer.wait_idle`, `window.surface_handle`). **Never** use `ensure` in package-private/file-private procs or hot per-frame procs.
+  - **`if` (exceptions only):**
+    - `*_destroy` procs and teardown helpers (`vk_device_wait_idle`) — must stay nil- and partial-init-safe.
+    - Genuinely optional pointers — mark non-obvious params/fields with `// Optional: <reason>` (`gpu_alloc` in `vk_texture_destroy`, `displays`/`textures` in `vk_texture_resolve`, `logger` in `vk_debug_messenger_create_info`).
+    - Fallible runtime/FFI/loader returns (`sdl3.*`, dynamic `vk.*` proc pointers, Vulkan debug callback data, OS handles).
 - **Errors & cleanup:**
   - Define `Error :: enum u8 { None, ... }` and return `(res, err)` or `err: Error`.
   - Roll back partial init with named `err: Error`, `defer if err != .None { ..._destroy(...) }`, and `or_return`.

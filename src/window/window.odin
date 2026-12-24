@@ -27,9 +27,14 @@ Window :: struct {
     metal_view: Window_Metal_View, // Only used on macOS
 }
 
+@(private = "file")
+active_window_count: int
+
 create :: proc(desc: Desc) -> (win: Window, err: Error) {
-    if !sdl3.Init({.VIDEO}) {
-        return {}, .Init_Failed
+    if active_window_count == 0 {
+        if !sdl3.Init({.VIDEO}) {
+            return {}, .Init_Failed
+        }
     }
 
     flags: sdl3.WindowFlags
@@ -46,7 +51,9 @@ create :: proc(desc: Desc) -> (win: Window, err: Error) {
 
     handle := sdl3.CreateWindow(c_title, i32(w), i32(h), flags)
     if handle == nil {
-        sdl3.Quit()
+        if active_window_count == 0 {
+            sdl3.Quit()
+        }
         return {}, .Window_Create_Failed
     }
 
@@ -55,7 +62,9 @@ create :: proc(desc: Desc) -> (win: Window, err: Error) {
         win.metal_view = sdl3.Metal_CreateView(handle)
         if win.metal_view == nil {
             sdl3.DestroyWindow(handle)
-            sdl3.Quit()
+            if active_window_count == 0 {
+                sdl3.Quit()
+            }
             return {}, .Window_Create_Failed
         }
     }
@@ -65,6 +74,7 @@ create :: proc(desc: Desc) -> (win: Window, err: Error) {
     win.width = u32(max(pw, 0))
     win.height = u32(max(ph, 0))
 
+    active_window_count += 1
     return win, .None
 }
 
@@ -78,6 +88,10 @@ destroy :: proc(win: ^Window) {
         }
     }
     sdl3.DestroyWindow(win.handle)
-    sdl3.Quit()
+    assert(active_window_count > 0, "active_window_count underflow")
+    active_window_count -= 1
+    if active_window_count == 0 {
+        sdl3.Quit()
+    }
     win^ = {}
 }

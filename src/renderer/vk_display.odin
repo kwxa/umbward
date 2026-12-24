@@ -38,13 +38,11 @@ vk_display_init :: proc(
 ) -> (
     err: Error,
 ) {
-    // Prerequisite checks
-    if dev.instance == nil || dev.physical == nil || dev.logical == nil || disp == nil {
-        log.error(
-            "Cannot initialize display: instance, physical device, logical device, or display is nil",
-        )
-        return .Invalid_Resource
-    }
+    assert(disp != nil, "disp must be non-nil")
+    assert(
+        dev.instance != nil && dev.physical != nil && dev.logical != nil,
+        "Vk_Device must be initialized before creating a display",
+    )
     if !surface.handle_is_valid(desc.surface) {
         log.error("Cannot initialize display: invalid surface handle")
         return .Surface_Create_Failed
@@ -52,10 +50,11 @@ vk_display_init :: proc(
 
     // Retrieve present queue
     present_queue, has_present := dev.queues[.Present].?
-    if !has_present || present_queue.handle == nil {
+    if !has_present {
         log.error("Cannot initialize display: device has no present queue (headless mode)")
         return .Swapchain_Failed
     }
+    assert(present_queue.handle != nil, "Present queue handle must be non-nil")
 
     // Create display
     defer if err != .None {
@@ -124,9 +123,7 @@ vk_display_destroy :: proc(disp: ^Vk_Display, dev: Vk_Device) {
 
 // Schedule a swapchain recreation on the next acquire
 vk_display_resize :: proc(disp: ^Vk_Display, width, height: u32) {
-    if disp == nil {
-        return
-    }
+    assert(disp != nil, "disp must be non-nil")
     requested_extent := vk.Extent2D {
         width  = width,
         height = height,
@@ -150,13 +147,11 @@ vk_display_acquire :: proc(
     status: Vk_Display_Acquire_Status,
     err: Error,
 ) {
-    // Prerequisite checks
-    if dev.logical == nil ||
-       disp == nil ||
-       disp.surface == 0 ||
-       frame_slot >= MAX_FRAMES_IN_FLIGHT {
-        return .Out_Of_Date, .Invalid_Resource
-    }
+    assert(disp != nil, "disp must be non-nil")
+    assert(dev.physical != nil, "dev.physical must be non-nil")
+    assert(dev.logical != nil, "dev.logical must be non-nil")
+    assert(disp.surface != 0, "disp.surface must be valid")
+    assert(frame_slot < MAX_FRAMES_IN_FLIGHT, "frame_slot out of range")
     if disp.swapchain.acquired_idx != nil {
         log.error("vk_display_acquire called while a display texture is already acquired")
         return .Out_Of_Date, .Invalid_Resource
@@ -226,8 +221,9 @@ vk_display_present :: proc(
     status: Vk_Display_Present_Status,
     err: Error,
 ) {
-    // Prerequisite checks
-    if dev.logical == nil || disp == nil || disp.swapchain.handle == 0 {
+    assert(disp != nil, "disp must be non-nil")
+    assert(dev.logical != nil, "dev.logical must be non-nil")
+    if disp.swapchain.handle == 0 {
         return .Needs_Recreate, .Invalid_Resource
     }
 
@@ -240,9 +236,10 @@ vk_display_present :: proc(
 
     // Get presentation queue
     present_queue, has_present := dev.queues[.Present].?
-    if !has_present || present_queue.handle == nil {
+    if !has_present {
         return .Needs_Recreate, .Swapchain_Failed
     }
+    assert(present_queue.handle != nil, "Present queue handle must be non-nil")
 
     // Get acquired texture
     tex := &disp.swapchain.textures[acquired_idx]
@@ -287,9 +284,7 @@ vk_display_present :: proc(
 
 // Return the currently acquired texture or nil if the display is minimized or the texture has not been acquired
 vk_display_get_current_texture :: proc(disp: ^Vk_Display) -> (tex: ^Vk_Texture, ok: bool) {
-    if disp == nil {
-        return nil, false
-    }
+    assert(disp != nil, "disp must be non-nil")
     acquired_idx, has_acquired := disp.swapchain.acquired_idx.?
     if !has_acquired || int(acquired_idx) >= len(disp.swapchain.textures) {
         return nil, false
@@ -305,7 +300,8 @@ vk_display_get_acquire_semaphore :: proc(
     sem: vk.Semaphore,
     ok: bool,
 ) {
-    if disp.swapchain.acquired_idx == nil || frame_slot >= MAX_FRAMES_IN_FLIGHT {
+    assert(frame_slot < MAX_FRAMES_IN_FLIGHT, "frame_slot out of range")
+    if disp.swapchain.acquired_idx == nil {
         return 0, false
     }
     return disp.texture_available_sems[frame_slot], true
@@ -327,8 +323,9 @@ vk_surface_create :: proc(
     vk_surface: vk.SurfaceKHR,
     err: Error,
 ) {
-    if instance == nil || !surface.handle_is_valid(handle) {
-        log.error("Cannot create Vulkan surface: invalid instance or surface handle")
+    assert(instance != nil, "vk.Instance must be non-nil")
+    if !surface.handle_is_valid(handle) {
+        log.error("Cannot create Vulkan surface: invalid surface handle")
         return 0, .Surface_Create_Failed
     }
 
@@ -401,6 +398,7 @@ vk_surface_destroy :: proc(vk_surface: ^vk.SurfaceKHR, instance: vk.Instance) {
 
 @(private = "file")
 vk_display_recreate_swapchain :: proc(disp: ^Vk_Display, dev: Vk_Device) -> (err: Error) {
+    assert(disp != nil, "disp must be non-nil")
     disp.needs_recreate = true
     format := vk_swapchain_recreate(
         &disp.swapchain,

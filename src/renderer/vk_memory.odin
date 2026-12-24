@@ -13,8 +13,8 @@ vk_gpu_allocator_init :: proc(
     dev: Vk_Device,
     allocator := context.allocator,
 ) -> Error {
-    _ = gpu_alloc
-    _ = dev
+    assert(gpu_alloc != nil, "gpu_alloc must be non-nil")
+    assert(dev.physical != nil && dev.logical != nil, "Vk_Device must be initialized")
     _ = allocator
     return .None
 }

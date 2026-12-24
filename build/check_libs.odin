@@ -119,6 +119,7 @@ check_lib_import :: proc(
 ) -> (
     valid_import: bool,
 ) {
+    assert(imp != nil, "imp must be non-nil")
     imp_path := strings.trim(imp.fullpath, "\"`")
 
     // Reject relative imports like "../window"

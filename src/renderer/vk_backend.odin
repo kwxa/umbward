@@ -37,6 +37,7 @@ vk_backend_init :: proc(
 ) -> (
     err: Error,
 ) {
+    assert(b != nil, "b must be non-nil")
     b.allocator = allocator
 
     defer if err != .None {
@@ -142,8 +143,8 @@ vk_resource_pool_emplace :: proc(
     err: Error,
 ) {
     expected_tag := vk_handle_tag(H)
-    assert(pool != nil, "Resource pool is nil")
-    assert(pool.tag == expected_tag, "Resource pool tag mismatch (uninitialized or wrong tag")
+    assert(pool != nil, "pool must be non-nil")
+    assert(pool.tag == expected_tag, "Resource pool tag mismatch (uninitialized or wrong tag)")
 
     slot_err: resources.Error
     handle, value, slot_err = resources.slot_map_emplace(pool)
@@ -157,9 +158,7 @@ vk_resource_pool_emplace :: proc(
 }
 
 vk_backend_get_display :: proc(b: ^Vk_Backend, disp: Display) -> (vk_disp: ^Vk_Display, ok: bool) {
-    if b == nil {
-        return nil, false
-    }
+    assert(b != nil, "b must be non-nil")
     return resources.slot_map_get(&b.displays, disp)
 }
 
@@ -169,8 +168,8 @@ vk_frames_init :: proc(
     dev: Vk_Device,
     allocator := context.allocator,
 ) -> Error {
-    _ = frames
-    _ = dev
+    assert(frames != nil, "frames must be non-nil")
+    assert(dev.logical != nil, "dev.logical must be non-nil")
     _ = allocator
     return .None
 }

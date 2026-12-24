@@ -7,7 +7,7 @@ import "core:strings"
 
 ensure_dir :: proc(dir: string) {
     if err := os.make_directory_all(dir); err != nil && err != .Exist {
-        fmt.eprintfln("Failed to create directory %s %v", dir, err)
+        fmt.eprintfln("Failed to create directory %s: %v", dir, err)
         fail()
     }
 }
@@ -25,7 +25,7 @@ run_cmd :: proc(command: []string) {
 
     state, wait_err := os.process_wait(p)
     if wait_err != nil {
-        fmt.eprintfln("Failed waiting on '%s': :%v", command[0], wait_err)
+        fmt.eprintfln("Failed waiting on '%s': %v", command[0], wait_err)
         fail()
     }
     if !state.exited || state.exit_code != 0 {

@@ -77,8 +77,6 @@ destroy :: proc(rend: ^Renderer) {
 }
 
 wait_idle :: proc(rend: ^Renderer) {
-    if rend == nil || rend.backend == nil {
-        return
-    }
+    ensure(rend != nil && rend.backend != nil, "Renderer must be non-nil and initialized")
     vk_device_wait_idle(rend.backend.device)
 }
