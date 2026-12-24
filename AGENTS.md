@@ -4,7 +4,7 @@ Cross-platform **Odin** game/rendering engine (`vendor:vulkan`, `vendor:sdl3`), 
 
 ## Workflow & Hard Rules
 
-- **Verify every code change:** Run `odin run build -- check` and `odin run build -- test` from repo root. When touching allocators, pools, or teardown, also run `odin run build -- test -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true`.
+- **Verify every code change:** Run `just check` and `just test` from repo root (fallback without `just`: `mkdir -p target && odin run build -out:target/build -- <cmd>`). `test` enables `-define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true` by default.
 - **No relative imports:** Always use `umbward:<pkg>`; register new `src/` packages in `LIB_RULES` (`build/check_libs.odin`).
 - **Backend isolation:** Never import `vendor:sdl3` in `src/renderer/` (headless-safe). Only `src/renderer/vk_*.odin` may import `vendor:vulkan`.
 - **Formatting:** 4 spaces, no tabs (`odinfmt.json`); must pass `-vet -strict-style`.
@@ -12,19 +12,19 @@ Cross-platform **Odin** game/rendering engine (`vendor:vulkan`, `vendor:sdl3`), 
 
 ## Commands
 
-Run from repository root:
+Run from repository root (`justfile` wraps `odin run build -out:target/build[.exe] -- <cmd>`, keeping the temporary runner binary out of the repo root; without `just`, ensure `target/` exists and invoke `odin run build -out:target/build -- <cmd>` directly):
 
 ```sh
-odin run build -- check               # LIB_RULES + RUNNER_ROOTS + cross-check src/&build/ (win/linux/darwin) + host-check runners
-odin run build -- test [odin-args...] # Run unit tests in tests/ (-debug -vet -strict-style; forwards extra args)
-odin run build -- run                 # Debug build & run sandbox/ (default)
-odin run build -- build               # Debug build sandbox/ (-debug -vet -strict-style)
-odin run build -- release             # Release build sandbox/ (-o:speed -no-bounds-check)
-odin run build -- example <name>      # Debug build & run examples/<name>
-odin run build -- clean               # Remove target/
+just check               # LIB_RULES + RUNNER_ROOTS + cross-check src/&build/ (win/linux/darwin) + host-check runners
+just test [odin-args...] # Run unit tests in tests/ (-debug -vet -strict-style -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true; forwards extra args)
+just run                 # Debug build & run sandbox/ (default for bare `just`)
+just build               # Debug build sandbox/ (-debug -vet -strict-style)
+just release             # Release build sandbox/ (-o:speed -no-bounds-check)
+just example <name>      # Debug build & run examples/<name>
+just clean               # Clean target/ (clears entries safely when invoked from target/build[.exe])
 ```
 
-Test flags: `-define:ODIN_TEST_NAMES=test_a,test_b` (filter), `-define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true` (leak/bad-free check).
+Test flags: `-define:ODIN_TEST_NAMES=test_a,test_b` (filter), `-define:ODIN_TEST_ALWAYS_REPORT_MEMORY=true` (always print memory stats), `-define:ODIN_TEST_FAIL_ON_BAD_MEMORY=false` (override default leak/bad-free failure).
 
 ## Package & Runner Boundaries
 

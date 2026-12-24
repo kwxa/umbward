@@ -5,13 +5,14 @@ A cross-platform (Windows, Linux, macOS) game and rendering engine written in **
 > Currently in early development (building toward the triangle milestone).
 
 - **Modern Vulkan 1.3+:** dynamic rendering, `synchronization2`, timeline semaphores, Buffer Device Address, bindless descriptors, and an immediate-mode render graph.
-- **Minimal footprint:** zero third-party build systems—everything builds, checks, and tests through a self-contained Odin build orchestrator.
+- **Minimal footprint:** zero third-party build systems—everything builds, checks, and tests through a self-contained Odin build orchestrator (with an optional [justfile](justfile) wrapper).
 
 ## Prerequisites
 
 - **[Odin](https://odin-lang.org/)** compiler
 - **Vulkan 1.3+ GPU driver** (plus the Vulkan SDK if you want validation layers)
 - **SDL3 runtime library** — installed on your system on macOS/Linux; copied automatically from `vendor:sdl3` on Windows
+- **[just](https://just.systems/)** *(optional)* — thin command wrapper that keeps the temporary build runner binary inside `target/` instead of the repo root
 
 <details>
 <summary>Custom Vulkan loader path (<code>VULKAN_SDK</code>)</summary>
@@ -28,20 +29,35 @@ If the Vulkan loader is not in a standard system path, set `VULKAN_SDK` to your 
 Run all commands from the repository root. To debug-build and launch the sandbox immediately:
 
 ```sh
-odin run build
+just
 ```
 
 ### Commands
 
 | Command | Description |
 | --- | --- |
-| `odin run build -- run` | Debug build and run `sandbox/` (default when no command is given) |
-| `odin run build -- build` | Debug build `sandbox/` (`-debug -vet -strict-style`) |
-| `odin run build -- release` | Release build `sandbox/` (`-o:speed -no-bounds-check`) |
-| `odin run build -- check` | Enforce package boundaries and cross-check Windows, Linux, and macOS |
-| `odin run build -- test [odin-args...]` | Run unit tests in `tests/` (`-debug -vet -strict-style`) |
-| `odin run build -- example <name>` | Debug build and run `examples/<name>` |
-| `odin run build -- clean` | Remove `target/` |
+| `just` / `just run` | Debug build and run `sandbox/` (default) |
+| `just build` | Debug build `sandbox/` (`-debug -vet -strict-style`) |
+| `just release` | Release build `sandbox/` (`-o:speed -no-bounds-check`) |
+| `just check` | Enforce package boundaries and cross-check Windows, Linux, and macOS |
+| `just test [odin-args...]` | Run unit tests in `tests/` (`-debug -vet -strict-style`, fails on memory leaks/bad frees) |
+| `just example <name>` | Debug build and run `examples/<name>` |
+| `just clean` | Clean build outputs in `target/` |
+
+<details>
+<summary>Running without <code>just</code></summary>
+
+Invoke the Odin build orchestrator directly from the repository root:
+
+```sh
+# Keeps the temporary runner binary in target/ (create target/ first if needed)
+odin run build -out:target/build -- <command>
+
+# Or run directly without -out (creates a temporary build.bin / build.exe in the repo root)
+odin run build -- <command>
+```
+
+</details>
 
 ### Static Checks
 
@@ -52,22 +68,20 @@ odin run build
 
 ### Testing
 
-Extra arguments after `test` are forwarded directly to `odin test`.
+`test` enables `-define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true` by default (failing on memory leaks or bad frees; pass `-define:ODIN_TEST_FAIL_ON_BAD_MEMORY=false` to override). Extra arguments after `test` are forwarded directly to `odin test`.
 
 <details>
 <summary>Common <code>odin test</code> examples</summary>
 
 ```sh
 # Filter to specific tests (quote the argument in PowerShell)
-odin run build -- test '-define:ODIN_TEST_NAMES=test_slot_map_insert,test_slot_map_get'
+just test '-define:ODIN_TEST_NAMES=test_slot_map_insert,test_slot_map_get'
 
-# Fail on memory leaks/bad frees and report memory usage
-odin run build -- test \
-  -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true \
-  -define:ODIN_TEST_ALWAYS_REPORT_MEMORY=true
+# Print memory usage summary for every test
+just test -define:ODIN_TEST_ALWAYS_REPORT_MEMORY=true
 
 # Single-threaded run, keeping the binary in target/test/ for debugging
-odin run build -- test -keep-executable -define:ODIN_TEST_THREADS=1
+just test -keep-executable -define:ODIN_TEST_THREADS=1
 ```
 
 </details>
@@ -88,6 +102,7 @@ window ──▶ surface ◀── renderer ──▶ resources
 
 ```text
 umbward/
+├── justfile        # Optional thin wrapper invoking build/ with -out:target/build
 ├── build/          # Cross-platform build & check orchestrator
 ├── src/            # Engine libraries (umbward collection)
 │   ├── surface/    # Zero-dependency OS surface handles (Win32, X11, Wayland, Cocoa)
@@ -103,6 +118,7 @@ umbward/
 
 ## Tooling & Conventions
 
+- [justfile](justfile) — optional `just` wrapper around `build/` (`-out:target/build`)
 - [ols.json](ols.json) — Odin Language Server configuration (`umbward` → `src`)
 - [odinfmt.json](odinfmt.json) — 4-space code formatting
 - [AGENTS.md](AGENTS.md) — detailed architecture invariants and coding conventions

@@ -27,9 +27,6 @@ main :: proc() {
     args := os.args[1:]
     cmd := len(args) > 0 ? args[0] : "run"
 
-    // Clean up any failed runner from last time
-    _ = os.remove(BUILD_OUT_DIR + "/build.exe")
-
     switch cmd {
     case "run":
         exe := build_package("sandbox", "sandbox", .Debug)
@@ -59,13 +56,7 @@ main :: proc() {
     case "test":
         run_tests(args[1:])
     case "clean":
-        if os.exists(BUILD_OUT_DIR) {
-            if err := os.remove_all(BUILD_OUT_DIR); err != nil {
-                fmt.eprintfln("Failed to clean target/: %v", err)
-                fail()
-            }
-            fmt.println("Cleaned target/")
-        }
+        clean_target()
     case "help", "-h", "--help":
         print_usage()
     case:
@@ -134,10 +125,70 @@ run_tests :: proc(extra_args: []string) {
             "-vet",
             "-strict-style",
         )
+
+        // Define ODIN_TEST_FAIL_ON_BAD_MEMORY by default unless the user specified otherwise
+        has_bad_mem_define := false
+        for arg in extra_args {
+            if strings.has_prefix(arg, "-define:ODIN_TEST_FAIL_ON_BAD_MEMORY=") {
+                has_bad_mem_define = true
+                break
+            }
+        }
+        if !has_bad_mem_define {
+            append(&cmd, "-define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true")
+        }
+
         append(&cmd, ..extra_args)
 
         run_cmd(cmd[:])
     }
+}
+
+@(private = "file")
+clean_target :: proc() {
+    if !os.exists(BUILD_OUT_DIR) {
+        return
+    }
+
+    running_from_target := false
+    exe_info: os.File_Info
+    if exe_path, exe_err := os.get_executable_path(context.temp_allocator); exe_err == nil {
+        if info, stat_err := os.stat(exe_path, context.temp_allocator); stat_err == nil {
+            exe_info = info
+            target_info, target_err := os.stat(BUILD_OUT_DIR, context.temp_allocator)
+            exe_dir_info, dir_err := os.stat(os.dir(exe_path), context.temp_allocator)
+            running_from_target =
+                target_err == nil && dir_err == nil && os.same_file(exe_dir_info, target_info)
+        }
+    }
+
+    if !running_from_target {
+        if err := os.remove_all(BUILD_OUT_DIR); err != nil {
+            fmt.eprintfln("Failed to clean target/: %v", err)
+            fail()
+        }
+        fmt.println("Cleaned target/")
+        return
+    }
+
+    // Running from inside `target/` (e.g., via `-out:target/build`): delete every entry
+    // except the currently running executable so Windows does not fail on a locked `.exe`.
+    // `odin run` deletes the runner itself when this process exits.
+    entries, read_err := os.read_all_directory_by_path(BUILD_OUT_DIR, context.temp_allocator)
+    if read_err != nil {
+        fmt.eprintfln("Failed to read target/: %v", read_err)
+        fail()
+    }
+    for entry in entries {
+        if os.same_file(entry, exe_info) {
+            continue
+        }
+        if err := os.remove_all(entry.fullpath); err != nil {
+            fmt.eprintfln("Failed to remove %s: %v", entry.fullpath, err)
+            fail()
+        }
+    }
+    fmt.println("Cleaned target/")
 }
 
 @(private = "file")

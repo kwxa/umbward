@@ -54,22 +54,6 @@ copy_runtime_libs :: proc(out_dir: string) {
 }
 
 fail :: proc(code := 1) -> ! {
-    // `odin run` skips deleting the compiled `build` runner on nonzero exit codes.
-    if !strings.contains(os.args[0], BUILD_OUT_DIR) {
-        when ODIN_OS == .Windows {
-            // On Windows, move the running exe out of the repo root into `target/`
-            if err := os.make_directory_all(BUILD_OUT_DIR); err != nil && err != .Exist {
-                fmt.eprintfln("Failed to create directory %s %v", BUILD_OUT_DIR, err)
-                os.exit(1)
-            }
-            dst := BUILD_OUT_DIR + "/build.exe"
-            _ = os.remove(dst)
-            _ = os.rename(os.args[0], dst)
-        } else {
-            // On Linux or macOS, unlink the exe directly
-            _ = os.remove(os.args[0])
-        }
-    }
     os.exit(code)
 }
 
