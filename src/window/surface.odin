@@ -47,7 +47,7 @@ surface_handle :: proc(win: Window) -> (surface.Handle, Error) {
                 ),
             }
         case:
-            return nil, .Unsupported_Platform
+            return {}, .Unsupported_Platform
         }
     } else when ODIN_OS == .Darwin {
         ensure(win.metal_view != nil, "Window metal_view must be initialized")
@@ -55,11 +55,11 @@ surface_handle :: proc(win: Window) -> (surface.Handle, Error) {
             metal_layer = sdl3.Metal_GetLayer(win.metal_view),
         }
     } else {
-        return nil, .Unsupported_Platform
+        return {}, .Unsupported_Platform
     }
 
     if !surface.handle_is_valid(handle) {
-        return nil, .Surface_Handle_Failed
+        return {}, .Surface_Handle_Failed
     }
 
     return handle, .None

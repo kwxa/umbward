@@ -65,8 +65,11 @@ Runner file rules (`build/`, `sandbox/`, `examples/`, `tests/`):
   - **`ensure` (rare):** Use `ensure(x != nil, "<clear message>")` **only** at non-hot public lifecycle/FFI boundaries (`display_create`, `display_resize`, `renderer.wait_idle`, `window.surface_handle`). **Never** use `ensure` in package-private/file-private procs or hot per-frame procs.
   - **`if` (exceptions only):**
     - `*_destroy` procs and teardown helpers (`vk_device_wait_idle`) — must stay nil- and partial-init-safe.
-    - Genuinely optional pointers — mark non-obvious params/fields with `// Optional: <reason>` (`gpu_alloc` in `vk_texture_destroy`, `displays`/`textures` in `vk_texture_resolve`, `logger` in `vk_debug_messenger_create_info`).
+    - `Maybe(^T)` optional pointers — unwrap explicitly with `.?` or `or_else`.
     - Fallible runtime/FFI/loader returns (`sdl3.*`, dynamic `vk.*` proc pointers, Vulkan debug callback data, OS handles).
+- **Optionality (`Maybe`):**
+  - **Pointers:** Use `Maybe(^T)` (tagless/zero-overhead) instead of raw `^T` for genuinely optional pointer params/fields; keep plain `^T` for `*_destroy` receivers and `(^T, bool)` lookup returns.
+  - **`*_Desc` value fields:** Wrap in `Maybe(T)` only when omission differs semantically from zero or must be distinguished from an invalid zero value (e.g., `preferred_surface: Maybe(surface.Handle)` with `union #no_nil`); keep plain zero-is-default fields for counts, names, and enums (`Texture_Desc`, `Texture_Subresource`).
 - **Errors & cleanup:**
   - Define `Error :: enum u8 { None, ... }` and return `(res, err)` or `err: Error`.
   - Roll back partial init with named `err: Error`, `defer if err != .None { ..._destroy(...) }`, and `or_return`.
@@ -77,7 +80,7 @@ Runner file rules (`build/`, `sandbox/`, `examples/`, `tests/`):
     }
     ```
   - Make every `*_destroy` nil-/partial-init-safe and zero pointer targets at the end (`s^ = {}`).
-- **Allocators:** Pass `allocator := context.allocator` last and use it directly—never guard with `allocator.procedure != nil ? allocator : context.allocator`, except when calling `allocator.procedure(...)` directly or defaulting an optional `*_Desc.allocator` field. Use `context.temp_allocator` for scratch.
+- **Allocators:** Pass `allocator := context.allocator` last and use it directly—never guard with `allocator.procedure != nil ? allocator : context.allocator`, except when calling `allocator.procedure(...)` directly. Use `context.temp_allocator` for scratch.
 - **Cross-platform:** `check` cross-checks `src/` and `build/` on `windows_amd64`, `linux_amd64`, and `darwin_arm64`. Guard OS-specific logic **and** OS-specific struct field types with `when ODIN_OS == ...` (e.g., `Window_Metal_View` in `src/window/window.odin`).
 - **Commits:** Conventional Commits (`feat(scope):`, `refactor(scope):`, `test(scope):`, `wip(scope):`, `chore:`, `build:`).
 

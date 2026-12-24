@@ -37,8 +37,12 @@ vk_device_instance_init :: proc(
     flags: vk.InstanceCreateFlags
 
     // Get surface extensions (skipped for headless)
-    if surface.handle_is_valid(desc.preferred_surface) {
-        platform_ext := vk_instance_surface_extension_name(desc.preferred_surface)
+    if preferred_surface, has_surface := desc.preferred_surface.?; has_surface {
+        if !surface.handle_is_valid(preferred_surface) {
+            log.error("Invalid preferred_surface handle")
+            return false, .Surface_Create_Failed
+        }
+        platform_ext := vk_instance_surface_extension_name(preferred_surface)
         if !vk_has_extension(available_exts, vk.KHR_SURFACE_EXTENSION_NAME) ||
            !vk_has_extension(available_exts, platform_ext) {
             log.errorf("Missing required Vulkan surface extension: %s", platform_ext)

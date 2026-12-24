@@ -30,14 +30,14 @@ vk_device_debug_messenger_init :: proc(dev: ^Vk_Device) -> Error {
 }
 
 vk_debug_messenger_create_info :: proc(
-    logger: ^log.Logger = nil, // Optional: falls back to stderr if nil
+    logger: Maybe(^log.Logger) = nil, // Falls back to stderr if nil
 ) -> vk.DebugUtilsMessengerCreateInfoEXT {
     return {
         sType = .DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT,
         messageSeverity = {.WARNING, .ERROR},
         messageType = {.GENERAL, .VALIDATION, .PERFORMANCE},
         pfnUserCallback = vk_debug_messenger_callback,
-        pUserData = logger,
+        pUserData = logger.? or_else nil,
     }
 }
 

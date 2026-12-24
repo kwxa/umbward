@@ -374,8 +374,6 @@ vk_surface_create :: proc(
             pLayer = (^vk.CAMetalLayer)(h.metal_layer),
         }
         res = vk.CreateMetalSurfaceEXT(instance, &ci, nil, &vk_surface)
-    case:
-        return 0, .Surface_Create_Failed
     }
 
     if res != .SUCCESS {

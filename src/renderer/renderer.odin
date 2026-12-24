@@ -22,8 +22,7 @@ Error :: enum u8 {
 Renderer_Desc :: struct {
     app_name:          string,
     validation_layers: bool, // Enable Vulkan validation layers
-    preferred_surface: surface.Handle, // Optional: hint for picking a GPU that can present; nil for headless
-    allocator:         mem.Allocator, // Defaults to context.allocator if nil
+    preferred_surface: Maybe(surface.Handle), // Hint for picking a GPU that can present; nil for headless
 }
 
 Renderer :: struct {
@@ -50,8 +49,7 @@ Handle_Tag :: enum u8 {
 // Lifecycle
 // =============================================================================
 
-create :: proc(desc: Renderer_Desc) -> (r: Renderer, err: Error) {
-    allocator := desc.allocator.procedure != nil ? desc.allocator : context.allocator
+create :: proc(desc: Renderer_Desc, allocator := context.allocator) -> (r: Renderer, err: Error) {
     backend, alloc_err := new(Vk_Backend, allocator)
     if alloc_err != .None {
         return {}, .Out_Of_Memory

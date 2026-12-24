@@ -16,7 +16,7 @@ Cocoa_Handle :: struct {
     metal_layer: rawptr,
 }
 
-Handle :: union {
+Handle :: union #no_nil {
     Win32_Handle,
     X11_Handle,
     Wayland_Handle,

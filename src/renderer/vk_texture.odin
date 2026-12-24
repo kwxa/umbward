@@ -163,7 +163,7 @@ vk_texture_init_external :: proc(
 vk_texture_destroy :: proc(
     tex: ^Vk_Texture,
     dev: Vk_Device,
-    gpu_alloc: ^Vk_Gpu_Allocator, // Optional: nil for externally owned textures (`is_external == true`)
+    gpu_alloc: Maybe(^Vk_Gpu_Allocator), // nil for externally owned textures (`is_external == true`)
 ) {
     if tex == nil {
         return
@@ -203,8 +203,8 @@ For Display-tagged handles, resolves to the swapchain image acquired for the cur
 
 Inputs:
 - dev (`Vk_Device`): Logical device used if a non-default subresource `vk.ImageView` must be lazily created.
-- displays (`^Slot_Map(Display, Vk_Display)`): Display pool queried when `handle` is Display-tagged
-- textures (`^Slot_Map(Texture, Vk_Texture)`): Texture pool queried for regular texture handles
+- displays (`Maybe(^Slot_Map(Display, Vk_Display))`): Display pool queried when `handle` is Display-tagged (nil if headless)
+- textures (`Maybe(^Slot_Map(Texture, Vk_Texture))`): Texture pool queried for regular texture handles
 - handle (`Texture`): Public texture handle (can be regular texture or Display proxy)
 - sub (`Texture_Subresource`): Target mip/layer slice; defaults to `{}` (the full texture's `default_view`)
 
@@ -221,8 +221,8 @@ Returns:
 */
 vk_texture_resolve :: proc(
     dev: Vk_Device,
-    displays: ^resources.Slot_Map(Display, Vk_Display), // Optional: nil when resolving without a display pool (e.g. headless)
-    textures: ^resources.Slot_Map(resources.Texture, Vk_Texture), // Optional: nil when resolving without a texture pool
+    displays: Maybe(^resources.Slot_Map(Display, Vk_Display)), // nil when resolving without a display pool (e.g. headless)
+    textures: Maybe(^resources.Slot_Map(resources.Texture, Vk_Texture)), // nil when resolving without a texture pool
     handle: resources.Texture,
     sub: resources.Texture_Subresource = {},
 ) -> (
@@ -232,10 +232,11 @@ vk_texture_resolve :: proc(
     tex: ^Vk_Texture
     // If the handle's texture is backed by a `Display` ...
     if texture_is_display_backed(handle) {
-        if displays == nil {
+        disp_pool, has_displays := displays.?
+        if !has_displays {
             return {}, .Display_Not_Found
         }
-        disp, ok := resources.slot_map_get(displays, Display(handle))
+        disp, ok := resources.slot_map_get(disp_pool, Display(handle))
         if !ok {
             return {}, .Display_Not_Found
         }
@@ -244,11 +245,12 @@ vk_texture_resolve :: proc(
             return {}, .Invalid_Resource
         }
     } else {
-        if textures == nil {
+        tex_pool, has_textures := textures.?
+        if !has_textures {
             return {}, .Invalid_Resource
         }
         ok: bool
-        tex, ok = resources.slot_map_get(textures, handle)
+        tex, ok = resources.slot_map_get(tex_pool, handle)
         if !ok {
             return {}, .Invalid_Resource
         }

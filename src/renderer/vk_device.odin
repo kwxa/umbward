@@ -25,7 +25,7 @@ Vk_Device :: struct {
 Vk_Device_Desc :: struct {
     app_name:          string,
     validation_layers: bool,
-    preferred_surface: surface.Handle, // nil for headless
+    preferred_surface: Maybe(surface.Handle), // nil for headless
 }
 
 vk_device_init :: proc(dev: ^Vk_Device, desc: Vk_Device_Desc) -> (err: Error) {
@@ -48,8 +48,8 @@ vk_device_init :: proc(dev: ^Vk_Device, desc: Vk_Device_Desc) -> (err: Error) {
 
     // Temporary probe surface for presentation-aware GPU/queue selection
     probe_surface: vk.SurfaceKHR
-    if surface.handle_is_valid(desc.preferred_surface) {
-        probe_surface = vk_surface_create(dev.instance, desc.preferred_surface) or_return
+    if preferred_surface, has_surface := desc.preferred_surface.?; has_surface {
+        probe_surface = vk_surface_create(dev.instance, preferred_surface) or_return
     }
     defer vk_surface_destroy(&probe_surface, dev.instance)
 
