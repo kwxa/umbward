@@ -3,15 +3,15 @@ set windows-shell := ["cmd.exe", "/c"]
 exe_ext := if os_family() == "windows" { ".exe" } else { "" }
 runner := "target/build" + exe_ext
 
-# Build and run sandbox (default; pass --release for release mode)
+# Build and run sandbox (default: debug; --release for release, --asan for AddressSanitizer)
 run *args: _ensure-target
     @odin run build -out:{{runner}} -- run {{args}}
 
-# Build sandbox (pass --release for release mode)
+# Build sandbox (default: debug; --release for release, --asan for AddressSanitizer)
 build *args: _ensure-target
     @odin run build -out:{{runner}} -- build {{args}}
 
-# Build and run examples/<name> (pass --release for release mode)
+# Build and run examples/<name> (default: debug; --release for release, --asan for AddressSanitizer)
 example name *args: _ensure-target
     @odin run build -out:{{runner}} -- example {{name}} {{args}}
 
@@ -23,7 +23,7 @@ shaders: _ensure-target
 check: _ensure-target
     @odin run build -out:{{runner}} -- check
 
-# Run unit tests in tests/ (forwards extra odin test args)
+# Run unit tests in tests/ (--asan for AddressSanitizer; forwards extra odin test args)
 test *args: _ensure-target
     @odin run build -out:{{runner}} -- test {{args}}
 

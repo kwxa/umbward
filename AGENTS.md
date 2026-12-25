@@ -15,12 +15,12 @@ Cross-platform **Odin** game/rendering engine (`vendor:vulkan`, `vendor:sdl3`), 
 Run from repository root (`justfile` wraps `odin run build -out:target/build[.exe] -- <cmd>`, keeping the temporary runner binary out of the repo root; without `just`, ensure `target/` exists and invoke `odin run build -out:target/build -- <cmd>` directly):
 
 ```sh
-just check                      # LIB_RULES + RUNNER_ROOTS + cross-check src/&build/ (win/linux/darwin) + host-check runners
-just test [odin-args...]        # Run unit tests in tests/ (-debug -vet -strict-style -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true; forwards extra args)
-just run [--release]            # Build & run sandbox/ (default for bare `just`; debug: -debug -vet -strict-style, --release: -o:speed -no-bounds-check -disable-assert)
-just build [--release]          # Build sandbox/ (debug by default; --release for optimized build)
-just example <name> [--release] # Build & run examples/<name> (debug by default; --release for optimized build)
-just clean                      # Clean target/ (clears entries safely when invoked from target/build[.exe])
+just check                               # LIB_RULES + RUNNER_ROOTS + cross-check src/&build/ (win/linux/darwin) + host-check runners
+just test [--asan] [odin-args...]        # Run unit tests in tests/ (-debug -vet -strict-style -define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true; --asan adds -sanitize:address; forwards extra args)
+just run [--release] [--asan]            # Build & run sandbox/ (default for bare `just`; debug: -debug -vet -strict-style, --release: -o:speed -no-bounds-check -disable-assert, --asan: -sanitize:address)
+just build [--release] [--asan]          # Build sandbox/ (debug by default; --release for optimized build; --asan for AddressSanitizer)
+just example <name> [--release] [--asan] # Build & run examples/<name> (debug by default; --release for optimized build; --asan for AddressSanitizer)
+just clean                               # Clean target/ (clears entries safely when invoked from target/build[.exe])
 ```
 
 Test flags: `-define:ODIN_TEST_NAMES=test_a,test_b` (filter), `-define:ODIN_TEST_ALWAYS_REPORT_MEMORY=true` (always print memory stats), `-define:ODIN_TEST_FAIL_ON_BAD_MEMORY=false` (override default leak/bad-free failure).
@@ -33,17 +33,18 @@ window ──▶ surface ◀── renderer ──▶ resources
 
 Enforced by `build/check_libs.odin` (`LIB_RULES`, `-collection:umbward=src`) and `build/check_runners.odin` (`RUNNER_ROOTS`):
 
-| Directory | Allowed non-`core:`/`base:` imports | Role & Rules |
-| --- | --- | --- |
-| `src/surface/` | *(none)* | OS surface handles (Win32/X11/Wayland/Cocoa) |
-| `src/resources/` | *(none)* | Generational handles, `Slot_Map`, GPU resource descriptors |
-| `src/window/` | `umbward:surface`, `vendor:sdl3` | SDL3 windowing, input, events, surface extraction |
-| `src/renderer/` | `umbward:surface`, `umbward:resources`, `vendor:vulkan` (`vk_*.odin` only) | Public backend-agnostic API + package-private Vulkan backend |
-| `build/` | *(none)* | Executable (`main`); standalone build orchestrator |
-| `sandbox/`, `examples/` | `umbward:*` | Executable (`main`); `examples/` has `require_subdirs = false`, though `example <name>` builds `examples/<name>` |
-| `tests/` | `umbward:*` | Test packages (`-no-entry-point`): `>= 1 @(test)` proc, no `main` |
+| Directory               | Allowed non-`core:`/`base:` imports                                        | Role & Rules                                                                                                     |
+| ----------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `src/surface/`          | _(none)_                                                                   | OS surface handles (Win32/X11/Wayland/Cocoa)                                                                     |
+| `src/resources/`        | _(none)_                                                                   | Generational handles, `Slot_Map`, GPU resource descriptors                                                       |
+| `src/window/`           | `umbward:surface`, `vendor:sdl3`                                           | SDL3 windowing, input, events, surface extraction                                                                |
+| `src/renderer/`         | `umbward:surface`, `umbward:resources`, `vendor:vulkan` (`vk_*.odin` only) | Public backend-agnostic API + package-private Vulkan backend                                                     |
+| `build/`                | _(none)_                                                                   | Executable (`main`); standalone build orchestrator                                                               |
+| `sandbox/`, `examples/` | `umbward:*`                                                                | Executable (`main`); `examples/` has `require_subdirs = false`, though `example <name>` builds `examples/<name>` |
+| `tests/`                | `umbward:*`                                                                | Test packages (`-no-entry-point`): `>= 1 @(test)` proc, no `main`                                                |
 
 Runner file rules (`build/`, `sandbox/`, `examples/`, `tests/`):
+
 - Every `.odin` file must declare `#+private package` or `#+private file`; relative and `vendor:*` imports are forbidden.
 - With `#+private file`, annotate `main` with `@(private = "package")` (`@(test)` procs do **not** need it).
 
@@ -107,6 +108,6 @@ Runner file rules (`build/`, `sandbox/`, `examples/`, `tests/`):
   - Defer swapchain recreation via `needs_recreate` on `vk_display_resize`, `SUBOPTIMAL_KHR`, and `OUT_OF_DATE_KHR`.
 - **Queues & Barriers:**
   - All images—including swapchains—use `sharingMode = .EXCLUSIVE`.
-  - The render graph *(stubbed)* owns QFOT (`graphics != present`) and `synchronization2` barriers via `Vk_Texture_State`.
+  - The render graph _(stubbed)_ owns QFOT (`graphics != present`) and `synchronization2` barriers via `Vk_Texture_State`.
   - **Post-acquire barrier invariant:** `vk_display_present` resets `state.stage` and `state.access` (preserving `layout` and `queue_family`), so the first post-acquire barrier **must** include the acquire semaphore wait stage in `srcStageMask`.
 - **Capabilities:** Probe optional RT extensions and MoltenVK `VK_KHR_portability_subset` into `Vk_Device.physical_caps`; fall back gracefully when validation layers are absent.

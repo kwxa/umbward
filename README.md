@@ -36,11 +36,11 @@ just
 
 | Command | Description |
 | --- | --- |
-| `just` / `just run [--release]` | Build and run `sandbox/` (default: debug; `--release` for optimized build) |
-| `just build [--release]` | Build `sandbox/` (debug: `-debug -vet -strict-style`; `--release`: `-o:speed -no-bounds-check -disable-assert`) |
-| `just example <name> [--release]` | Build and run `examples/<name>` (default: debug; `--release` for optimized build) |
+| `just` / `just run [--release] [--asan]` | Build and run `sandbox/` (default: debug; `--release` for optimized build, `--asan` for AddressSanitizer) |
+| `just build [--release] [--asan]` | Build `sandbox/` (debug: `-debug -vet -strict-style`; `--release`: `-o:speed -no-bounds-check -disable-assert`; `--asan`: `-sanitize:address`) |
+| `just example <name> [--release] [--asan]` | Build and run `examples/<name>` (default: debug; `--release` for optimized build, `--asan` for AddressSanitizer) |
 | `just check` | Enforce package boundaries and cross-check Windows, Linux, and macOS |
-| `just test [odin-args...]` | Run unit tests in `tests/` (`-debug -vet -strict-style`, fails on memory leaks/bad frees) |
+| `just test [--asan] [odin-args...]` | Run unit tests in `tests/` (`-debug -vet -strict-style`, fails on memory leaks/bad frees; `--asan` enables AddressSanitizer) |
 | `just clean` | Clean build outputs in `target/` |
 
 <details>
@@ -112,7 +112,7 @@ umbward/
 ├── examples/       # Standalone focused demos (examples/<name>/)
 ├── tests/          # Unit tests
 ├── assets/         # (planned) Runtime assets (models, textures, fonts, app shaders)
-└── target/         # Generated outputs: debug/, release/, test/, shaders/ (.gitignored)
+└── target/         # Generated outputs: debug/, debug-asan/, release/, test/, shaders/ (.gitignored)
 ```
 
 ## Tooling & Conventions

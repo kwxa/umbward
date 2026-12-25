@@ -8,6 +8,7 @@ import "core:strings"
 BUILD_OUT_DIR :: "target"
 RELEASE_DIR :: BUILD_OUT_DIR + "/release"
 DEBUG_DIR :: BUILD_OUT_DIR + "/debug"
+DEBUG_ASAN_DIR :: BUILD_OUT_DIR + "/debug-asan"
 TEST_DIR :: BUILD_OUT_DIR + "/test"
 
 COLLECTION_FLAG :: "-collection:umbward=src"
@@ -23,26 +24,34 @@ Build_Mode :: enum {
     Release,
 }
 
+Build_Options :: struct {
+    mode: Build_Mode,
+    asan: bool, // Enable address sanitizer
+}
+
 main :: proc() {
     args := os.args[1:]
     cmd := len(args) > 0 ? args[0] : "run"
 
     switch cmd {
     case "run":
-        mode := parse_build_mode(args[1:], "Usage: odin run build -- run [--release]")
-        exe := build_package("sandbox", "sandbox", mode)
+        opts := parse_build_options(args[1:], "Usage: odin run build -- run [--release] [--asan]")
+        exe := build_package("sandbox", "sandbox", opts)
         run_cmd({exe})
     case "build":
-        mode := parse_build_mode(args[1:], "Usage: odin run build -- build [--release]")
-        build_package("sandbox", "sandbox", mode)
+        opts := parse_build_options(
+            args[1:],
+            "Usage: odin run build -- build [--release] [--asan]",
+        )
+        build_package("sandbox", "sandbox", opts)
     case "example":
-        name, mode := parse_example_args(args[1:])
+        name, opts := parse_example_args(args[1:])
         package_dir := fmt.tprintf("examples/%s", name)
         if !os.exists(package_dir) {
             fmt.eprintfln("Example not found: %s", package_dir)
             fail()
         }
-        exe := build_package(package_dir, name, mode)
+        exe := build_package(package_dir, name, opts)
         run_cmd({exe})
     case "shaders":
         fmt.println("NOT IMPLEMENTED YET")
@@ -63,10 +72,21 @@ main :: proc() {
 }
 
 @(private = "file")
-build_package :: proc(package_dir, target_name: string, mode: Build_Mode) -> (exe_path: string) {
+build_package :: proc(
+    package_dir, target_name: string,
+    opts: Build_Options,
+) -> (
+    exe_path: string,
+) {
     run_fast_checks()
 
-    out_dir := mode == .Release ? RELEASE_DIR : DEBUG_DIR
+    out_dir: string
+    switch opts.mode {
+    case .Debug:
+        out_dir = opts.asan ? DEBUG_ASAN_DIR : DEBUG_DIR
+    case .Release:
+        out_dir = RELEASE_DIR
+    }
     ensure_dir(out_dir)
     copy_runtime_libs(out_dir)
 
@@ -76,11 +96,14 @@ build_package :: proc(package_dir, target_name: string, mode: Build_Mode) -> (ex
     cmd := make([dynamic]string, context.temp_allocator)
     append(&cmd, "odin", "build", package_dir, COLLECTION_FLAG, out_flag)
 
-    switch mode {
+    switch opts.mode {
     case .Debug:
         append(&cmd, "-debug", "-vet", "-strict-style")
     case .Release:
         append(&cmd, "-o:speed", "-no-bounds-check", "-disable-assert")
+    }
+    if opts.asan {
+        append(&cmd, "-sanitize:address")
     }
 
     run_cmd(cmd[:])
@@ -105,6 +128,24 @@ run_tests :: proc(extra_args: []string) {
 
     ensure_dir(TEST_DIR)
 
+    asan := false
+    has_bad_mem_define := false
+    has_asan_flag := false
+    forwarded_args := make([dynamic]string, 0, len(extra_args), context.temp_allocator)
+    for arg in extra_args {
+        if arg == "--asan" {
+            asan = true
+            continue
+        }
+        if strings.has_prefix(arg, "-define:ODIN_TEST_FAIL_ON_BAD_MEMORY=") {
+            has_bad_mem_define = true
+        }
+        if arg == "-sanitize:address" {
+            has_asan_flag = true
+        }
+        append(&forwarded_args, arg)
+    }
+
     for pkg_dir in test_pkgs {
         out_name, _ := strings.replace_all(pkg_dir, "/", "_", context.temp_allocator)
         out_flag := fmt.tprintf("-out:%s/%s%s", TEST_DIR, out_name, EXE_EXT)
@@ -122,19 +163,17 @@ run_tests :: proc(extra_args: []string) {
             "-strict-style",
         )
 
-        // Define ODIN_TEST_FAIL_ON_BAD_MEMORY by default unless the user specified otherwise
-        has_bad_mem_define := false
-        for arg in extra_args {
-            if strings.has_prefix(arg, "-define:ODIN_TEST_FAIL_ON_BAD_MEMORY=") {
-                has_bad_mem_define = true
-                break
-            }
+        // Optionally define sanitize:address unless the user already specified otherwise
+        if asan && !has_asan_flag {
+            append(&cmd, "-sanitize:address")
         }
+
+        // Define ODIN_TEST_FAIL_ON_BAD_MEMORY by default unless the user already specified otherwise
         if !has_bad_mem_define {
             append(&cmd, "-define:ODIN_TEST_FAIL_ON_BAD_MEMORY=true")
         }
 
-        append(&cmd, ..extra_args)
+        append(&cmd, ..forwarded_args[:])
 
         run_cmd(cmd[:])
     }
@@ -188,31 +227,42 @@ clean_build_out_dir :: proc() {
     fmt.println("Cleaned target/")
 }
 
-// Parse optional `--release` flag for build/run commands (defaults to `.Debug`).
+// Parse optional `--release` and `--asan` flags for build/run commands (defaults to `.Debug`).
 @(private = "file")
-parse_build_mode :: proc(args: []string, usage: string) -> Build_Mode {
-    mode := Build_Mode.Debug
+parse_build_options :: proc(args: []string, usage: string) -> Build_Options {
+    opts := Build_Options {
+        mode = .Debug,
+    }
     for arg in args {
         switch arg {
         case "--release":
-            mode = .Release
+            opts.mode = .Release
+        case "--asan":
+            opts.asan = true
         case:
             fmt.eprintfln("Unknown option: %s", arg)
             fmt.eprintln(usage)
             fail()
         }
     }
-    return mode
+    if opts.mode == .Release && opts.asan {
+        fmt.eprintln("Cannot combine --release and --asan")
+        fmt.eprintln(usage)
+        fail()
+    }
+    return opts
 }
 
-// Parse example name and optional `--release` flag in any order (defaults to `.Debug`).
+// Parse example name and optional `--release`/`--asan` flags in any order (defaults to `.Debug`).
 @(private = "file")
-parse_example_args :: proc(args: []string) -> (name: string, mode: Build_Mode) {
-    USAGE :: "Usage: odin run build -- example <name> [--release]"
-    mode = .Debug
+parse_example_args :: proc(args: []string) -> (name: string, opts: Build_Options) {
+    USAGE :: "Usage: odin run build -- example <name> [--release] [--asan]"
+    opts.mode = .Debug
     for arg in args {
         if arg == "--release" {
-            mode = .Release
+            opts.mode = .Release
+        } else if arg == "--asan" {
+            opts.asan = true
         } else if strings.has_prefix(arg, "-") {
             fmt.eprintfln("Unknown option: %s", arg)
             fmt.eprintln(USAGE)
@@ -229,20 +279,29 @@ parse_example_args :: proc(args: []string) -> (name: string, mode: Build_Mode) {
         fmt.eprintln(USAGE)
         fail()
     }
-    return name, mode
+    if opts.mode == .Release && opts.asan {
+        fmt.eprintln("Cannot combine --release and --asan")
+        fmt.eprintln(USAGE)
+        fail()
+    }
+    return name, opts
 }
 
 @(private = "file")
 print_usage :: proc() {
     fmt.println("Usage: odin run build -- <command>")
-    fmt.println("  run [--release]             Build and run sandbox (default: debug)")
-    fmt.println("  build [--release]           Build sandbox (default: debug)")
-    fmt.println("  example <name> [--release]  Build and run examples/<name> (default: debug)")
+    fmt.println("  run [--release] [--asan]             Build and run sandbox (default: debug)")
+    fmt.println("  build [--release] [--asan]           Build sandbox (default: debug)")
     fmt.println(
-        "  shaders                     Compile shaders to target/shaders/ (not implemented yet)",
+        "  example <name> [--release] [--asan]  Build and run examples/<name> (default: debug)",
     )
-    fmt.println("  check                       Run package checks and cross-platform odin check")
-    fmt.println("  test                        Run unit tests in tests/")
-    fmt.println("  clean                       Remove target/ directory")
-    fmt.println("  help                        Print help/usage information")
+    fmt.println(
+        "  shaders                              Compile shaders to target/shaders/ (not implemented yet)",
+    )
+    fmt.println(
+        "  check                                Run package checks and cross-platform odin check",
+    )
+    fmt.println("  test [--asan] [odin-args...]         Run unit tests in tests/")
+    fmt.println("  clean                                Remove target/ directory")
+    fmt.println("  help                                 Print help/usage information")
 }
