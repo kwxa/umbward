@@ -87,7 +87,7 @@ slot_map_destroy :: proc(m: ^Slot_Map($H, $T)) {
 }
 
 slot_map_reserve :: proc(m: ^Slot_Map($H, $T), capacity: int) -> Error {
-    assert(m != nil, "m must be non-nil")
+    assert(m != nil)
     if capacity <= 0 {
         return .None
     }
@@ -102,7 +102,7 @@ slot_map_reserve :: proc(m: ^Slot_Map($H, $T), capacity: int) -> Error {
 // Allocate a slot for a new zero-initialized `T`, returning both its handle and a pointer.
 // This function allows callers to initialize large structs in place without an extra copy.
 slot_map_emplace :: proc(m: ^Slot_Map($H, $T)) -> (handle: H, p_value: ^T, err: Error) {
-    assert(m != nil, "m must be non-nil")
+    assert(m != nil)
 
     // Check capacity before doing any work
     need_new_slot := m.free_head == FREE_LIST_END
@@ -167,7 +167,7 @@ slot_map_emplace :: proc(m: ^Slot_Map($H, $T)) -> (handle: H, p_value: ^T, err: 
 // NOTE: This performs a copy operation to get the value into the slot.
 // Use `slot_map_emplace` instead to initialize large structs to avoid the copy.
 slot_map_insert :: proc(m: ^Slot_Map($H, $T), value: T) -> (handle: H, err: Error) {
-    assert(m != nil, "m must be non-nil")
+    assert(m != nil)
     p_value: ^T
     handle, p_value, err = slot_map_emplace(m)
     if err != .None {
@@ -178,7 +178,7 @@ slot_map_insert :: proc(m: ^Slot_Map($H, $T), value: T) -> (handle: H, err: Erro
 }
 
 slot_map_get :: proc(m: ^Slot_Map($H, $T), handle: H) -> (p_value: ^T, ok: bool) {
-    assert(m != nil, "m must be non-nil")
+    assert(m != nil)
     slot_handle := Handle(handle)
     if slot_handle.tag != m.tag || slot_handle.idx >= u32(len(m.slots)) {
         return nil, false
@@ -200,7 +200,7 @@ slot_map_contains :: proc(m: Slot_Map($H, $T), handle: H) -> bool {
 }
 
 slot_map_remove :: proc(m: ^Slot_Map($H, $T), handle: H) -> (value: T, ok: bool) {
-    assert(m != nil, "m must be non-nil")
+    assert(m != nil)
     slot_handle := Handle(handle)
     if slot_handle.tag != m.tag || slot_handle.idx >= u32(len(m.slots)) {
         return {}, false
@@ -237,7 +237,7 @@ slot_map_remove :: proc(m: ^Slot_Map($H, $T), handle: H) -> (value: T, ok: bool)
 }
 
 slot_map_clear :: proc(m: ^Slot_Map($H, $T)) {
-    assert(m != nil, "m must be non-nil")
+    assert(m != nil)
     for slot_idx in m.back_indices {
         slot := &m.slots[slot_idx]
         slot.meta = {
@@ -256,7 +256,7 @@ slot_map_len :: proc(m: Slot_Map($H, $T)) -> int {
 
 // Return a contiguous slice of all currently live values (order is unstable across removals)
 slot_map_values :: proc(m: ^Slot_Map($H, $T)) -> []T {
-    assert(m != nil, "m must be non-nil")
+    assert(m != nil)
     return m.values[:]
 }
 
@@ -275,7 +275,7 @@ gen_next :: proc(gen: u32) -> u32 {
 // Push a dead slot onto the tail of the intrusive FIFO free list
 @(private = "file")
 free_list_push :: proc(m: ^Slot_Map($H, $T), slot_idx: u32) {
-    assert(m != nil, "m must be non-nil")
+    assert(m != nil)
     // This slot is now the new tail
     m.slots[slot_idx].idx = FREE_LIST_END
     link := slot_idx + 1
@@ -295,7 +295,7 @@ free_list_push :: proc(m: ^Slot_Map($H, $T), slot_idx: u32) {
 // Returns `true` if the array is ready to be appended one more item and `false` otherwise.
 @(private = "file")
 ensure_one_more :: proc(arr: ^$D/[dynamic]$E) -> bool {
-    assert(arr != nil, "arr must be non-nil")
+    assert(arr != nil)
     if len(arr^) < cap(arr^) {
         return true
     }

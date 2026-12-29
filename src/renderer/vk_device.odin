@@ -29,7 +29,7 @@ Vk_Device_Desc :: struct {
 }
 
 vk_device_init :: proc(dev: ^Vk_Device, desc: Vk_Device_Desc) -> (err: Error) {
-    assert(dev != nil, "dev must be non-nil")
+    assert(dev != nil)
 
     defer if err != .None {
         vk_device_destroy(dev)
@@ -110,7 +110,7 @@ vk_has_extension :: proc(available: []vk.ExtensionProperties, name: cstring) -> 
 
 @(private = "file")
 vk_device_library_load :: proc(dev: ^Vk_Device) -> Error {
-    assert(dev != nil, "dev must be non-nil")
+    assert(dev != nil)
 
     when ODIN_OS == .Windows {
         LIB_NAMES :: [?]string{"vulkan-1.dll"}
@@ -204,8 +204,8 @@ vk_device_library_load :: proc(dev: ^Vk_Device) -> Error {
 
 @(private = "file")
 vk_device_logical_init :: proc(dev: ^Vk_Device) -> Error {
-    assert(dev != nil, "dev must be non-nil")
-    assert(dev.physical != nil, "dev.physical must be non-nil")
+    assert(dev != nil)
+    assert(dev.physical != nil)
 
     // Deduplicate queue families so we have 1 queue per unique family
     queue_priority: f32 = 1.0
@@ -360,7 +360,7 @@ vk_device_logical_init :: proc(dev: ^Vk_Device) -> Error {
     return .None
 }
 
-@(private = "file")
+@(private = "file", disabled = ODIN_DISABLE_ASSERT)
 vk_device_assert_fully_initialized :: proc(
     dev: Vk_Device,
     validation_enabled: bool,

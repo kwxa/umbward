@@ -1,0 +1,557 @@
+#+private package
+package renderer
+
+import "core:log"
+import "umbward:resources"
+import vk "vendor:vulkan"
+
+MAX_FRAMES_IN_FLIGHT :: 2
+
+Vk_Frame :: struct {
+    wait_values: [Vk_Queue_Kind]u64, // Timeline values to wait on before reusing this frame slot
+    pools:       [Vk_Queue_Kind]Maybe(Vk_Cmd_Pool),
+    // TODO: staging_ring: Vk_Staging_Ring
+}
+
+// Wrapper around a `Display` with additional metadata for frame management
+Vk_Frame_Display :: struct {
+    display:        Display,
+    acquire_waited: bool, // `true` once a submit has waited on `texture_available_sem`
+    touched:        bool, // `true` once a rgraph pass has touched this display
+    finalized:      bool, // `true` once transitioned to `PRESENT_SRC_KHR` (+ QFOT) and `render_finished` signaled
+}
+
+Vk_Frame_Ring :: struct {
+    timelines:       [Vk_Queue_Kind]Vk_Queue_Timeline,
+    frames:          [MAX_FRAMES_IN_FLIGHT]Vk_Frame, // The ring
+    // Tracks every `Display` acquired during the current active frame alongside per-frame sync state
+    active_displays: [dynamic]Vk_Frame_Display,
+    frame_count:     u64, // Monotonic; current index/slot = frame_count % MAX_FRAMES_IN_FLIGHT
+    frame_active:    bool, // `true` if a frame is active
+}
+
+vk_frame_ring_init :: proc(
+    ring: ^Vk_Frame_Ring,
+    dev: Vk_Device,
+    allocator := context.allocator,
+) -> (
+    err: Error,
+) {
+    assert(ring != nil)
+    assert(dev.logical != nil)
+    assert(
+        ring.timelines[.Graphics].sem == 0 &&
+        ring.frames[0].pools[.Graphics] == nil &&
+        raw_data(ring.active_displays) == nil,
+        "ring must not already be initialized",
+    )
+
+    defer if err != .None {
+        vk_frame_ring_destroy(ring, dev)
+    }
+
+    // Initialize `active_displays` array
+    ring^ = {
+        active_displays = make([dynamic]Vk_Frame_Display, 0, 4, allocator),
+    }
+
+    // Initialize timelines
+    for kind in Vk_Queue_Kind {
+        if dev.queues[kind] == nil {
+            continue
+        }
+        ring.timelines[kind] = vk_queue_timeline_create(dev) or_return
+    }
+
+    // Initialize each frame
+    for &frame in ring.frames {
+        // Initialize command pools for each valid `Vk_Queue_Kind`
+        for kind in Vk_Queue_Kind {
+            q, ok := dev.queues[kind].?
+            if !ok {
+                continue
+            }
+            pool: Vk_Cmd_Pool
+            vk_cmd_pool_init(&pool, dev, q.family, allocator) or_return
+            frame.pools[kind] = pool
+        }
+    }
+
+    return .None
+}
+
+vk_frame_ring_destroy :: proc(ring: ^Vk_Frame_Ring, dev: Vk_Device) {
+    if ring == nil {
+        return
+    }
+
+    for &frame in ring.frames {
+        for &pool_opt in frame.pools {
+            if pool, ok := &pool_opt.?; ok {
+                vk_cmd_pool_destroy(pool, dev)
+            }
+            pool_opt = nil
+        }
+        frame.wait_values = {}
+    }
+
+    for &t in ring.timelines {
+        vk_queue_timeline_destroy(&t, dev)
+    }
+
+    delete(ring.active_displays)
+    ring^ = {}
+}
+
+// Prepare the current in-flight frame slot for CPU recording.
+// This proc is completely headless-safe because it touches zero displays/swapchains.
+vk_frame_ring_begin_frame :: proc(ring: ^Vk_Frame_Ring, dev: Vk_Device) -> Error {
+    assert(ring != nil)
+    assert(dev.logical != nil)
+    assert(
+        !ring.frame_active,
+        "vk_frame_ring_begin_frame must not be called while a frame is active",
+    )
+
+    frame := &ring.frames[ring.frame_count % MAX_FRAMES_IN_FLIGHT]
+
+    // Wait for all GPU work from the previous use of this frame slot to finish
+    // before resetting pools or re-arming per-slot binary acquire semaphores
+    vk_queue_timelines_wait(ring.timelines, dev, frame.wait_values) or_return
+    frame.wait_values = {}
+
+    // Reset all command pools
+    for &pool_opt in frame.pools {
+        if pool, ok := &pool_opt.?; ok {
+            vk_cmd_pool_reset(pool, dev) or_return
+        }
+    }
+
+    // Start the frame
+    clear(&ring.active_displays)
+    ring.frame_active = true
+    return .None
+}
+
+// Finalize and present all displays acquired this frame.
+// Acquired-but-untouched displays get cleared to black.
+// The frame counter gets incremented by 1.
+vk_frame_ring_end_frame :: proc(
+    ring: ^Vk_Frame_Ring,
+    dev: Vk_Device,
+    displays: ^resources.Slot_Map(Display, Vk_Display),
+) -> Error {
+    assert(ring != nil)
+    assert(dev.logical != nil)
+    assert(displays != nil)
+    assert(ring.frame_active, "vk_frame_ring_end_frame must be called while a frame is active")
+
+    first_err: Error = .None
+    slot := vk_frame_ring_get_active_slot(ring^)
+
+    for &fdisp in ring.active_displays {
+        // Acquire `Vk_Display` for the frame display
+        vk_disp, ok := resources.slot_map_get(displays, fdisp.display)
+        if !ok || vk_disp.swapchain.acquired_idx == nil {
+            continue
+        }
+
+        // Finalize the frame display
+        if !fdisp.finalized {
+            // This also clears the display to black if it is untouched
+            if fin_err := vk_frame_ring_finalize_display(ring, dev, vk_disp, &fdisp, slot);
+               fin_err != .None {
+                vk_disp.swapchain.acquired_idx = nil
+                vk_disp.needs_recreate = true
+                if first_err == .None {
+                    first_err = fin_err
+                }
+                continue
+            }
+        }
+
+        // Present the `Vk_Display` associated with the frame display
+        if _, pres_err := vk_display_present(vk_disp, dev);
+           pres_err != .None && first_err == .None {
+            first_err = pres_err
+        }
+    }
+
+    // We presented the display, so it's no longer active
+    clear(&ring.active_displays)
+    ring.frame_active = false
+    ring.frame_count += 1
+    return first_err
+}
+
+// Acquire the next backbuffer for `disp` in the active frame slot and register `disp`
+// by appending it to `active_displays`.
+// Returns:
+// - stat (`Vk_Display_Acquire_Status`): Metadata from display acquisition
+// - err (`Error`): `.None` if this proc succeeded
+vk_frame_ring_acquire_display :: proc(
+    ring: ^Vk_Frame_Ring,
+    dev: Vk_Device,
+    displays: ^resources.Slot_Map(Display, Vk_Display),
+    disp: Display,
+) -> (
+    stat: Vk_Display_Acquire_Status,
+    err: Error,
+) {
+    assert(ring != nil)
+    assert(dev.logical != nil)
+    assert(displays != nil)
+    assert(
+        ring.frame_active,
+        "vk_frame_ring_acquire_display must be called while a frame is active",
+    )
+
+    vk_disp, ok := resources.slot_map_get(displays, disp)
+    if !ok {
+        return .Out_Of_Date, .Display_Not_Found
+    }
+
+    slot := vk_frame_ring_get_active_slot(ring^)
+    vk_stat, acq_err := vk_display_acquire(vk_disp, dev, slot)
+    if acq_err != .None {
+        return .Out_Of_Date, acq_err
+    }
+
+    switch vk_stat {
+    case .Ok:
+        stat = .Ok
+    case .Suboptimal:
+        stat = .Suboptimal
+    case .Minimized:
+        // Cannot acquire because display is minimized
+        return .Minimized, .None
+    case .Out_Of_Date:
+        // Cannot acquire because display swapchain is out of date
+        return .Out_Of_Date, .None
+    }
+
+    // Register the display as an active display
+    append(&ring.active_displays, Vk_Frame_Display{display = disp})
+
+    return stat, .None
+}
+
+// Retrieve the slot/index of the current/active frame
+vk_frame_ring_get_active_slot :: proc(ring: Vk_Frame_Ring) -> u32 {
+    assert(ring.frame_active, "Frame must be active (call `vk_frame_ring_begin_frame` first)")
+    return u32(ring.frame_count % MAX_FRAMES_IN_FLIGHT)
+}
+
+vk_frame_ring_get_active_frame :: proc(ring: ^Vk_Frame_Ring) -> ^Vk_Frame {
+    assert(ring != nil)
+    assert(ring.frame_active, "Frame must be active (call `vk_frame_ring_begin_frame` first)")
+    return &ring.frames[vk_frame_ring_get_active_slot(ring^)]
+}
+
+vk_frame_ring_get_active_display :: proc(
+    ring: ^Vk_Frame_Ring,
+    disp: Display,
+) -> (
+    fd: ^Vk_Frame_Display,
+    ok: bool,
+) {
+    assert(ring != nil)
+    assert(
+        ring.frame_active,
+        "vk_frame_ring_get_active_display must only be called while a frame is active",
+    )
+
+    for &active in ring.active_displays {
+        if active.display == disp {
+            return &active, true
+        }
+    }
+    return nil, false
+}
+
+// Check if all timelines for each `Vk_Queue_Kind` is complete
+vk_frame_ring_sync_is_complete :: proc(
+    ring: Vk_Frame_Ring,
+    dev: Vk_Device,
+    token: RGraph_Sync_Token,
+) -> bool {
+    targets := [Vk_Queue_Kind]u64 {
+        .Graphics = token.graphics_value,
+        .Compute  = token.compute_value,
+        .Transfer = token.transfer_value,
+        .Present  = 0,
+    }
+    for kind in Vk_Queue_Kind {
+        if targets[kind] == 0 {
+            continue
+        }
+        if !vk_queue_timeline_is_complete(ring.timelines[kind], dev, targets[kind]) {
+            return false
+        }
+    }
+    return true
+}
+
+vk_frame_ring_sync_wait :: proc(
+    ring: Vk_Frame_Ring,
+    dev: Vk_Device,
+    token: RGraph_Sync_Token,
+) -> Error {
+    targets := [Vk_Queue_Kind]u64 {
+        .Graphics = token.graphics_value,
+        .Compute  = token.compute_value,
+        .Transfer = token.transfer_value,
+        .Present  = 0,
+    }
+    return vk_queue_timelines_wait(ring.timelines, dev, targets)
+}
+
+// TODO: this proc is a mess and way too big. abstract this out somehow
+// TODO: Also abstract barrier transitioning more
+// Untouched `disp` gets cleared to black and transitioned to PRESENT_SRC_KHR
+// Touched-but-unfinalized display simply gets transitioned to PRESENT_SRC_KHR
+@(private = "file")
+vk_frame_ring_finalize_display :: proc(
+    ring: ^Vk_Frame_Ring,
+    dev: Vk_Device,
+    disp: ^Vk_Display,
+    fdisp: ^Vk_Frame_Display,
+    slot: u32,
+) -> Error {
+    assert(ring != nil)
+    assert(disp != nil)
+    assert(fdisp != nil)
+    assert(ring.frame_active, "Display must only be finalized while a frame is active")
+
+    tex, has_tex := vk_display_get_acquired_texture(disp)
+    p_sem, has_p_sem := vk_display_get_present_semaphore(disp^)
+    if !has_tex || !has_p_sem {
+        return .Invalid_Resource
+    }
+
+    g_queue, has_g := dev.queues[.Graphics].?
+    p_queue, has_p := dev.queues[.Present].?
+    if !has_g || !has_p {
+        return .Swapchain_Failed
+    }
+
+    // If we have not yet waited on display texture acquisition, wait
+    wait_sems: [1]vk.SemaphoreSubmitInfo
+    wait_count: u32 = 0
+    if !fdisp.acquire_waited {
+        acq_sem, has_acq := vk_display_get_acquire_semaphore(disp^, slot)
+        if !has_acq {
+            return .Invalid_Resource
+        }
+        wait_sems[0] = {
+            sType     = .SEMAPHORE_SUBMIT_INFO,
+            semaphore = acq_sem,
+            stageMask = {.COLOR_ATTACHMENT_OUTPUT},
+        }
+        wait_count = 1
+    }
+
+    frame := &ring.frames[slot]
+    g_pool, has_g_pool := &frame.pools[.Graphics].?
+    assert(has_g_pool, "Graphics command pool must be initialized")
+
+    cmd_buf := vk_cmd_pool_alloc(g_pool, dev) or_return
+    cmd_ctx := vk_cmd_begin(cmd_buf, g_queue) or_return
+
+    needs_qfot := g_queue.family != p_queue.family
+    subres_range := vk.ImageSubresourceRange {
+        aspectMask     = {.COLOR},
+        baseMipLevel   = 0,
+        levelCount     = 1,
+        baseArrayLayer = 0,
+        layerCount     = 1,
+    }
+
+    old_layout := tex.state.layout
+    src_stage := tex.state.stage
+    src_access := tex.state.access
+
+    if !fdisp.touched {
+        // Transition acquired display texture from .UNDEFINED to .COLOR_ATTACHMENT_OPTIMAL
+        // to prepare for writing to it.
+        pre_barrier := [1]vk.ImageMemoryBarrier2 {
+            {
+                sType = .IMAGE_MEMORY_BARRIER_2,
+                srcStageMask = {.COLOR_ATTACHMENT_OUTPUT},
+                srcAccessMask = {},
+                dstStageMask = {.COLOR_ATTACHMENT_OUTPUT},
+                dstAccessMask = {.COLOR_ATTACHMENT_WRITE},
+                oldLayout = .UNDEFINED,
+                newLayout = .COLOR_ATTACHMENT_OPTIMAL,
+                srcQueueFamilyIndex = vk.QUEUE_FAMILY_IGNORED,
+                dstQueueFamilyIndex = vk.QUEUE_FAMILY_IGNORED,
+                image = tex.image,
+                subresourceRange = subres_range,
+            },
+        }
+        vk_cmd_barrier(&cmd_ctx, {image_barriers = pre_barrier[:]})
+
+        // Clear the display texture and begin rendering
+        clear_val: vk.ClearValue
+        clear_val.color.float32 = {0.0, 0.0, 0.0, 1.0}
+        color_att := [1]vk.RenderingAttachmentInfo {
+            {
+                sType = .RENDERING_ATTACHMENT_INFO,
+                imageView = tex.default_view,
+                imageLayout = .COLOR_ATTACHMENT_OPTIMAL,
+                loadOp = .CLEAR,
+                storeOp = .STORE,
+                clearValue = clear_val,
+            },
+        }
+        enc := vk_cmd_begin_render(
+            &cmd_ctx,
+            {
+                area = {extent = disp.swapchain.extent},
+                layer_count = 1,
+                color_attachments = color_att[:],
+            },
+        )
+
+        // TODO: do some rendering here
+
+        // End rendering
+        vk_cmd_end_render(&enc)
+
+        old_layout = .COLOR_ATTACHMENT_OPTIMAL
+        src_stage = {.COLOR_ATTACHMENT_OUTPUT}
+        src_access = {.COLOR_ATTACHMENT_WRITE}
+    }
+
+    // Transition display texture to PRESENT_SRC_KHR and release to presentation queue
+    release_barrier := [1]vk.ImageMemoryBarrier2 {
+        {
+            sType = .IMAGE_MEMORY_BARRIER_2,
+            srcStageMask = src_stage,
+            srcAccessMask = src_access,
+            dstStageMask = {},
+            dstAccessMask = {},
+            oldLayout = old_layout,
+            newLayout = .PRESENT_SRC_KHR,
+            srcQueueFamilyIndex = needs_qfot ? u32(g_queue.family) : vk.QUEUE_FAMILY_IGNORED,
+            dstQueueFamilyIndex = needs_qfot ? u32(p_queue.family) : vk.QUEUE_FAMILY_IGNORED,
+            image = tex.image,
+            subresourceRange = subres_range,
+        },
+    }
+    vk_cmd_barrier(&cmd_ctx, {image_barriers = release_barrier[:]})
+    vk_cmd_end(&cmd_ctx) or_return
+
+    // Wait for rendering to finish and signal for presentation
+    next_g_val := ring.timelines[.Graphics].value + 1
+    sig_sems: [2]vk.SemaphoreSubmitInfo
+    sig_count: u32 = 1
+    sig_sems[0] = {
+        sType     = .SEMAPHORE_SUBMIT_INFO,
+        semaphore = ring.timelines[.Graphics].sem,
+        value     = next_g_val,
+        stageMask = {.ALL_COMMANDS},
+    }
+    if !needs_qfot {
+        sig_sems[1] = {
+            sType     = .SEMAPHORE_SUBMIT_INFO,
+            semaphore = p_sem,
+            stageMask = {.ALL_COMMANDS},
+        }
+        sig_count = 2
+    }
+    cmd_info := vk.CommandBufferSubmitInfo {
+        sType         = .COMMAND_BUFFER_SUBMIT_INFO,
+        commandBuffer = cmd_buf,
+    }
+    submit_info := vk.SubmitInfo2 {
+        sType                    = .SUBMIT_INFO_2,
+        waitSemaphoreInfoCount   = wait_count,
+        pWaitSemaphoreInfos      = wait_count > 0 ? raw_data(&wait_sems) : nil,
+        commandBufferInfoCount   = 1,
+        pCommandBufferInfos      = &cmd_info,
+        signalSemaphoreInfoCount = sig_count,
+        pSignalSemaphoreInfos    = raw_data(&sig_sems),
+    }
+    if res := vk.QueueSubmit2(g_queue.handle, 1, &submit_info, 0); res != .SUCCESS {
+        log.errorf("vk.QueueSubmit2 (finalize display graphics) failed: %v", res)
+        return .Submit_Failed
+    }
+    ring.timelines[.Graphics].value = next_g_val
+    frame.wait_values[.Graphics] = max(frame.wait_values[.Graphics], next_g_val)
+    fdisp.acquire_waited = true
+
+    // Acquire display texture into the presentation queue and prepare for presentation.
+    // This is unnecessary if the queue we present to is the same family as the graphics queue (i.e. `needs_qfot` is `false`)
+    if needs_qfot {
+        pres_pool, has_pres_pool := &frame.pools[.Present].?
+        assert(has_pres_pool, "Present command pool must be initialized")
+
+        p_cmd := vk_cmd_pool_alloc(pres_pool, dev) or_return
+        p_ctx := vk_cmd_begin(p_cmd, p_queue) or_return
+
+        acq_barrier := [1]vk.ImageMemoryBarrier2 {
+            {
+                sType               = .IMAGE_MEMORY_BARRIER_2,
+                srcStageMask        = {},
+                srcAccessMask       = {},
+                dstStageMask        = {},
+                dstAccessMask       = {},
+                oldLayout           = old_layout, // Must match QFOT release oldLayout
+                newLayout           = .PRESENT_SRC_KHR,
+                srcQueueFamilyIndex = u32(g_queue.family),
+                dstQueueFamilyIndex = u32(p_queue.family),
+                image               = tex.image,
+                subresourceRange    = subres_range,
+            },
+        }
+        vk_cmd_barrier(&p_ctx, {image_barriers = acq_barrier[:]})
+        vk_cmd_end(&p_ctx) or_return
+
+        // Present the display texture
+        next_p_val := ring.timelines[.Present].value + 1
+        p_wait := vk.SemaphoreSubmitInfo {
+            sType     = .SEMAPHORE_SUBMIT_INFO,
+            semaphore = ring.timelines[.Graphics].sem,
+            value     = next_g_val,
+            stageMask = {.ALL_COMMANDS},
+        }
+        p_sigs := [2]vk.SemaphoreSubmitInfo {
+            {
+                sType = .SEMAPHORE_SUBMIT_INFO,
+                semaphore = ring.timelines[.Present].sem,
+                value = next_p_val,
+                stageMask = {.ALL_COMMANDS},
+            },
+            {sType = .SEMAPHORE_SUBMIT_INFO, semaphore = p_sem, stageMask = {.ALL_COMMANDS}},
+        }
+        p_cmd_info := vk.CommandBufferSubmitInfo {
+            sType         = .COMMAND_BUFFER_SUBMIT_INFO,
+            commandBuffer = p_cmd,
+        }
+        p_submit_info := vk.SubmitInfo2 {
+            sType                    = .SUBMIT_INFO_2,
+            waitSemaphoreInfoCount   = 1,
+            pWaitSemaphoreInfos      = &p_wait,
+            commandBufferInfoCount   = 1,
+            pCommandBufferInfos      = &p_cmd_info,
+            signalSemaphoreInfoCount = len(p_sigs),
+            pSignalSemaphoreInfos    = raw_data(&p_sigs),
+        }
+        if res := vk.QueueSubmit2(p_queue.handle, 1, &p_submit_info, 0); res != .SUCCESS {
+            log.errorf("vk.QueueSubmit2 (finalize display present QFOT) failed: %v", res)
+            return .Submit_Failed
+        }
+        ring.timelines[.Present].value = next_p_val
+        frame.wait_values[.Present] = max(frame.wait_values[.Present], next_p_val)
+    }
+
+    tex.state = {
+        layout       = .PRESENT_SRC_KHR,
+        stage        = {},
+        access       = {},
+        queue_family = p_queue.family,
+    }
+    fdisp.finalized = true
+    return .None
+}

@@ -23,8 +23,8 @@ Vk_Physical_Candidate :: struct {
 }
 
 vk_device_physical_init :: proc(dev: ^Vk_Device, probe_surface: vk.SurfaceKHR) -> Error {
-    assert(dev != nil, "dev must be non-nil")
-    assert(dev.instance != nil, "dev.instance must be non-nil")
+    assert(dev != nil)
+    assert(dev.instance != nil)
 
     devices, ok := vk_physical_enumerate(dev.instance, context.temp_allocator)
     if !ok {
@@ -78,7 +78,7 @@ vk_physical_enumerate :: proc(
     devices: []vk.PhysicalDevice,
     ok: bool,
 ) {
-    assert(instance != nil, "instance must be non-nil")
+    assert(instance != nil)
     count: u32
     if vk.EnumeratePhysicalDevices(instance, &count, nil) != .SUCCESS {
         return nil, false
@@ -101,7 +101,7 @@ vk_physical_evaluate :: proc(
     candidate: Vk_Physical_Candidate,
     eligible: bool,
 ) {
-    assert(physical != nil, "physical must be non-nil")
+    assert(physical != nil)
     props: vk.PhysicalDeviceProperties
     vk.GetPhysicalDeviceProperties(physical, &props)
 
@@ -154,7 +154,7 @@ vk_physical_query_features :: proc(
     caps: Vk_Physical_Capabilities,
     ok: bool,
 ) {
-    assert(physical != nil, "physical must be non-nil")
+    assert(physical != nil)
 
     // Core Vulkan 1.2/1.3 feature structs (always queried)
     features_13 := vk.PhysicalDeviceVulkan13Features {
@@ -272,7 +272,7 @@ vk_physical_select_queues :: proc(
     queues: [Vk_Queue_Kind]Maybe(Vk_Queue),
     ok: bool,
 ) {
-    assert(physical != nil, "physical must be non-nil")
+    assert(physical != nil)
     count: u32
     vk.GetPhysicalDeviceQueueFamilyProperties(physical, &count, nil)
     if count == 0 {
@@ -384,7 +384,7 @@ vk_physical_score :: proc(
 ) -> (
     score: u64,
 ) {
-    assert(physical != nil, "physical must be non-nil")
+    assert(physical != nil)
 
     // Prioritize discrete GPUs over integrated GPUs
     #partial switch props.deviceType {
@@ -449,7 +449,7 @@ vk_physical_score :: proc(
 
 @(private = "file")
 vk_physical_surface_adequate :: proc(physical: vk.PhysicalDevice, surface: vk.SurfaceKHR) -> bool {
-    assert(physical != nil, "physical must be non-nil")
+    assert(physical != nil)
     format_count: u32
     if vk.GetPhysicalDeviceSurfaceFormatsKHR(physical, surface, &format_count, nil) != .SUCCESS ||
        format_count == 0 {
@@ -470,7 +470,7 @@ vk_physical_queue_supports_present :: proc(
     family: Vk_Queue_Family,
     surface: vk.SurfaceKHR,
 ) -> bool {
-    assert(physical != nil, "physical must be non-nil")
+    assert(physical != nil)
     supported: b32
     if vk.GetPhysicalDeviceSurfaceSupportKHR(physical, u32(family), surface, &supported) !=
        .SUCCESS {
@@ -487,7 +487,7 @@ vk_physical_available_extensions :: proc(
     exts: []vk.ExtensionProperties,
     ok: bool,
 ) {
-    assert(physical != nil, "physical must be non-nil")
+    assert(physical != nil)
     count: u32
     if vk.EnumerateDeviceExtensionProperties(physical, nil, &count, nil) != .SUCCESS {
         return nil, false

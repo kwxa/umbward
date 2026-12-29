@@ -8,8 +8,8 @@ import "core:strings"
 import vk "vendor:vulkan"
 
 vk_device_debug_messenger_init :: proc(dev: ^Vk_Device) -> Error {
-    assert(dev != nil, "dev must be non-nil")
-    assert(dev.instance != nil, "dev.instance must be non-nil")
+    assert(dev != nil)
+    assert(dev.instance != nil)
     if vk.CreateDebugUtilsMessengerEXT == nil {
         log.error("vk.CreateDebugUtilsMessengerEXT proc not loaded")
         return .Backend_Init_Failed
@@ -93,7 +93,7 @@ vk_debug_should_ignore_message :: proc(
     message_types: vk.DebugUtilsMessageTypeFlagsEXT,
     data: ^vk.DebugUtilsMessengerCallbackDataEXT,
 ) -> bool {
-    assert(data != nil, "data must be non-nil")
+    assert(data != nil)
     // Early return if no message
     if data.pMessage == nil {
         return false

@@ -5,6 +5,8 @@ import "umbward:surface"
 
 Display :: distinct resources.Handle
 
+Display_Acquire_Status :: distinct Vk_Display_Acquire_Status
+
 Present_Mode :: enum u8 {
     Fifo, // VSync (always supported)
     Mailbox, // Low-latency triple-buffered (falls back to Fifo)
@@ -52,22 +54,34 @@ display_resize :: proc(r: ^Renderer, disp: Display, width, height: u32) {
     }
 }
 
-/*
-Return a stable `resources.Texture` proxy handle representing `disp`'s swapchain
-backbuffer so the display can be passed into rendergraph passes and other
-texture-accepting APIs uniformly alongside regular GPU textures.
+display_acquire :: proc(
+    r: ^Renderer,
+    d: Display,
+) -> (
+    tex: resources.Texture,
+    stat: Display_Acquire_Status,
+    err: Error,
+) {
+    ensure(r != nil && r.backend != nil, "Renderer must be non-nil and initialized")
+    vk_stat, acq_err := vk_frame_ring_acquire_display(
+        &r.backend.frame_ring,
+        r.backend.device,
+        &r.backend.displays,
+        d,
+    )
+    if acq_err == .None && (vk_stat == .Ok || vk_stat == .Suboptimal) {
+        proxy_tex, proxy_ok := display_as_texture(d)
+        assert(proxy_ok, "Acquired display handle must produce a valid proxy texture")
+        return proxy_tex, Display_Acquire_Status(vk_stat), .None
+    }
+    return {}, Display_Acquire_Status(vk_stat), acq_err
+}
 
-The returned handle remains valid across frames and swapchain resizes,
-resolving internally into whichever swapchain image is acquired for the current frame.
-
-Inputs:
-- disp (`Display`): Display handle to expose as a texture
-
-Returns:
-- tex (`Texture`): Display-backed texture proxy handle, or `{}` if `disp` is invalid or not Display-tagged
-- ok (`bool`): `true` if `disp` has a non-zero generation and carries `Handle_Tag.Display`; `false` otherwise
-*/
-display_get_texture :: proc(disp: Display) -> (tex: resources.Texture, ok: bool) {
+// Reinterpret `disp` as a stable `resources.Texture` proxy handle for texture-accepting APIs.
+// Resolves per frame to the acquired swapchain image and stays valid across resizes.
+// Can be called before `display_acquire`, but using the handle while unacquired or minimized
+// fails with `.Invalid_Resource`. Returns `({}, false)` if `disp` is invalid or not Display-tagged.
+display_as_texture :: proc(disp: Display) -> (tex: resources.Texture, ok: bool) {
     h := resources.Handle(disp)
     if h.gen == 0 || h.tag != u8(Handle_Tag.Display) {
         return {}, false
@@ -103,7 +117,7 @@ display_get_extent :: proc(r: Renderer, disp: Display) -> (width, height: u32, o
 }
 
 /*
-Report whether `handle` is a Display-backed swapchain proxy returned by `display_get_texture`
+Report whether `handle` is a Display-backed swapchain proxy returned by `display_as_texture`
 rather than a regular texture from the texture pool.
 
 Checks only the `handle`'s `Handle_Tag` bits and does NOT validate pool liveness.

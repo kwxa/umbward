@@ -13,7 +13,7 @@ vk_device_instance_init :: proc(
     validation_enabled: bool,
     err: Error,
 ) {
-    assert(dev != nil, "dev must be non-nil")
+    assert(dev != nil)
 
     // Only support Vulkan 1.3 or higher
     loader_version: u32 = vk.API_VERSION_1_0

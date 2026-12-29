@@ -48,9 +48,9 @@ vk_texture_init :: proc(
 ) -> (
     err: Error,
 ) {
-    assert(tex != nil, "tex must be non-nil")
-    assert(dev.logical != nil, "dev.logical must be non-nil")
-    assert(gpu_alloc != nil, "gpu_alloc must be non-nil")
+    assert(tex != nil)
+    assert(dev.logical != nil)
+    assert(gpu_alloc != nil)
 
     normalized, valid := vk_texture_normalize_desc(desc)
     if !valid {
@@ -127,8 +127,8 @@ vk_texture_init_external :: proc(
 ) -> (
     err: Error,
 ) {
-    assert(tex != nil, "tex must be non-nil")
-    assert(dev.logical != nil, "dev.logical must be non-nil")
+    assert(tex != nil)
+    assert(dev.logical != nil)
     tex_fmt := vk_texture_format_from_vk(ext_fmt)
     if ext_img == 0 || tex_fmt == .Undefined || ext_width == 0 || ext_height == 0 {
         return .Invalid_Resource
@@ -198,7 +198,7 @@ Resolve a public `resources.Texture` handle into an ephemeral `Vk_Texture_Ref`
 containing concrete Vulkan handles, subresource view, extent, and mutable sync
 state needed to emit barriers, configure rendering attachments, or record transfer commands.
 
-Handles both regular GPU textures and Display swapchain proxy handles returned by `display_get_texture`.
+Handles both regular GPU textures and Display swapchain proxy handles returned by `display_as_texture`.
 For Display-tagged handles, resolves to the swapchain image acquired for the current frame.
 
 Inputs:
@@ -232,6 +232,7 @@ vk_texture_resolve :: proc(
     tex: ^Vk_Texture
     // If the handle's texture is backed by a `Display` ...
     if texture_is_display_backed(handle) {
+        // Retrieve concrete display
         disp_pool, has_displays := displays.?
         if !has_displays {
             return {}, .Display_Not_Found
@@ -240,11 +241,14 @@ vk_texture_resolve :: proc(
         if !ok {
             return {}, .Display_Not_Found
         }
-        tex, ok = vk_display_get_current_texture(disp) // Acquired this frame
+
+        // Retrieve concrete swapchain backbuffer texture from display
+        tex, ok = vk_display_get_acquired_texture(disp) // Acquired this frame
         if !ok {
             return {}, .Invalid_Resource
         }
     } else {
+        // Retrieve concrete texture
         tex_pool, has_textures := textures.?
         if !has_textures {
             return {}, .Invalid_Resource
@@ -280,7 +284,7 @@ vk_texture_get_view :: proc(
     view: vk.ImageView,
     err: Error,
 ) {
-    assert(tex != nil, "tex must be non-nil")
+    assert(tex != nil)
     if tex.image == 0 {
         return 0, .Invalid_Resource
     }
@@ -319,7 +323,7 @@ vk_texture_create_view :: proc(
     view: vk.ImageView,
     err: Error,
 ) {
-    assert(dev.logical != nil, "dev.logical must be non-nil")
+    assert(dev.logical != nil)
     format := sub.format != .Undefined ? vk_texture_format_to_vk(sub.format) : tex.format
     if format == .UNDEFINED {
         return 0, .Invalid_Resource

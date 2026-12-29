@@ -3,11 +3,6 @@ package renderer
 
 import vk "vendor:vulkan"
 
-Vk_Barrier_Batch :: struct {
-    image_barriers:  [dynamic]vk.ImageMemoryBarrier2,
-    buffer_barriers: [dynamic]vk.BufferMemoryBarrier2,
-}
-
 Vk_Compiled_Pass :: struct {
     pass_index:    u32, // Index into the frontend Render_Graph passes
     queue_kind:    Vk_Queue_Kind,
