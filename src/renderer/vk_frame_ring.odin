@@ -30,6 +30,41 @@ Vk_Frame_Ring :: struct {
     frame_active:    bool, // `true` if a frame is active
 }
 
+// Identifies a concrete completion point on one queue's timeline
+Vk_Sync_Point :: struct {
+    queue: Vk_Queue_Kind,
+    value: u64, // 0 means already complete/no-op
+}
+
+Vk_Timeline_Wait :: struct {
+    point: Vk_Sync_Point,
+    stage: vk.PipelineStageFlags2,
+}
+
+Vk_Binary_Sem_Op :: struct {
+    sem:   vk.Semaphore,
+    stage: vk.PipelineStageFlags2,
+}
+
+Vk_Submit_Desc :: struct {
+    cmds:           []Vk_Recorded_Cmd,
+    timeline_waits: []Vk_Timeline_Wait,
+    binary_waits:   []Vk_Binary_Sem_Op,
+    binary_signals: []Vk_Binary_Sem_Op,
+}
+
+// Begin a command recording session on the active frame slot for `queue_kind`
+vk_frame_ring_begin_cmd :: proc(
+    ring: ^Vk_Frame_Ring,
+    dev: Vk_Device,
+    queue_kind: Vk_Queue_Kind,
+) -> (
+    ctx: Vk_Cmd_Context,
+    err: Error,
+) {
+
+}
+
 vk_frame_ring_init :: proc(
     ring: ^Vk_Frame_Ring,
     dev: Vk_Device,
@@ -72,7 +107,7 @@ vk_frame_ring_init :: proc(
                 continue
             }
             pool: Vk_Cmd_Pool
-            vk_cmd_pool_init(&pool, dev, q.family, allocator) or_return
+            vk_cmd_pool_init(&pool, dev, q, allocator) or_return
             frame.pools[kind] = pool
         }
     }
@@ -555,3 +590,11 @@ vk_frame_ring_finalize_display :: proc(
     fdisp.finalized = true
     return .None
 }
+
+@(private = "file")
+vk_frame_ring_submit :: proc(
+    ring: ^Vk_Frame_Ring,
+    dev: Vk_Device,
+    queue_kind: Vk_Queue_Kind,
+    cmd_bufs: []vk.CommandBuffer,
+)

@@ -54,6 +54,10 @@ main :: proc() {
     for !should_close {
         defer free_all(context.temp_allocator)
 
+        renderer.frame_begin(&rend)
+        renderer.display_acquire(&rend, disp)
+        renderer.frame_end(&rend)
+
         for ev in window.poll_event(&win) {
             switch e in ev {
             case window.Event_Quit:

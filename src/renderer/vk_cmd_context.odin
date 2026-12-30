@@ -12,6 +12,23 @@ Vk_Cmd_Scope :: enum u8 {
     Transfer,
 }
 
+// Per-command-buffer recording session shared by the render graph and scoped pass encoders.
+// This struct is ephemeral. It lives only for the duration of one `vk_cmd_begin` .. `vk_cmd_end` pair.
+// This struct stays strictly focused on Vulkan command emission.
+Vk_Cmd_Context :: struct {
+    buf:          vk.CommandBuffer,
+    queue_family: Vk_Queue_Family,
+    queue_flags:  vk.QueueFlags, // Hardware capabilities of the target queue family
+    scope:        Vk_Cmd_Scope,
+    render_area:  vk.Rect2D, // Valid only while scope == .Render
+}
+
+// Submit-ready token
+Vk_Recorded_Cmd :: struct {
+    buf:          vk.CommandBuffer,
+    queue_family: Vk_Queue_Family,
+}
+
 // Non-owning barrier view passed by value to `vk_cmd_barrier`.
 // Buffers use `.CONCURRENT` across active work queue families and sync via `memory_barriers`.
 Vk_Barrier_Batch :: struct {
@@ -26,16 +43,6 @@ Vk_Render_Begin_Info :: struct {
     color_attachments:  []vk.RenderingAttachmentInfo,
     depth_attachment:   Maybe(^vk.RenderingAttachmentInfo),
     stencil_attachment: Maybe(^vk.RenderingAttachmentInfo),
-}
-
-// Per-command-buffer recording session shared by the render graph and scoped pass encoders.
-// This struct is ephemeral. It lives only for the duration of one `vk_cmd_begin` .. `vk_cmd_end` pair.
-// This struct stays strictly focused on Vulkan command emission.
-Vk_Cmd_Context :: struct {
-    buf:         vk.CommandBuffer,
-    queue_flags: vk.QueueFlags, // Hardware capabilities of the target queue family
-    scope:       Vk_Cmd_Scope,
-    render_area: vk.Rect2D, // Valid only while scope == .Render
 }
 
 Vk_Render_Encoder :: struct {
@@ -54,9 +61,15 @@ Vk_Transfer_Encoder :: struct {
 // Command Buffer Lifecycle
 // =============================================================================
 
-vk_cmd_begin :: proc(buf: vk.CommandBuffer, queue: Vk_Queue) -> (ctx: Vk_Cmd_Context, err: Error) {
+vk_cmd_begin :: proc(
+    buf: vk.CommandBuffer,
+    queue_family: Vk_Queue_Family,
+    queue_flags: vk.QueueFlags,
+) -> (
+    ctx: Vk_Cmd_Context,
+    err: Error,
+) {
     assert(buf != nil)
-    assert(queue.handle != nil)
 
     begin_info := vk.CommandBufferBeginInfo {
         sType = .COMMAND_BUFFER_BEGIN_INFO,
@@ -67,23 +80,29 @@ vk_cmd_begin :: proc(buf: vk.CommandBuffer, queue: Vk_Queue) -> (ctx: Vk_Cmd_Con
         return {}, .Command_Failed
     }
 
-    return {buf = buf, queue_flags = queue.family_props.queueFlags, scope = .None}, .None
+    return {buf = buf, queue_family = queue_family, queue_flags = queue_flags, scope = .None},
+        .None
 }
 
-// Zeros-out `ctx` even on failure
-vk_cmd_end :: proc(ctx: ^Vk_Cmd_Context) -> Error {
+// Closes recording and zeros-out `ctx` even on failure.
+// Returns a submit-ready token (`Vk_Recorded_Cmd`)
+vk_cmd_end :: proc(ctx: ^Vk_Cmd_Context) -> (rec: Vk_Recorded_Cmd, err: Error) {
     assert(ctx != nil)
     assert(ctx.buf != nil)
     assert(ctx.scope == .None, "Active pass scope must be closed before ending command buffer")
 
-    buf := ctx.buf
+    rec = {
+        buf          = ctx.buf,
+        queue_family = ctx.queue_family,
+    }
+
     ctx^ = {}
-    if res := vk.EndCommandBuffer(buf); res != .SUCCESS {
+    if res := vk.EndCommandBuffer(rec.buf); res != .SUCCESS {
         log.errorf("vk.EndCommandBuffer failed: %v", res)
         return .Command_Failed
     }
 
-    return .None
+    return rec, .None
 }
 
 // =============================================================================

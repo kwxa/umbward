@@ -7,20 +7,38 @@ import vk "vendor:vulkan"
 Vk_Cmd_Pool :: struct {
     pool:         vk.CommandPool,
     queue_family: Vk_Queue_Family,
+    queue_flags:  vk.QueueFlags,
     bufs:         [dynamic]vk.CommandBuffer, // Allocated on demand and reused across frames
     next_buf_idx: u32, // Bump-allocator index into `bufs` for next buffer to hand out
+}
+
+vk_cmd_pool_begin :: proc(
+    cpool: ^Vk_Cmd_Pool,
+    dev: Vk_Device,
+) -> (
+    ctx: Vk_Cmd_Context,
+    err: Error,
+) {
+    assert(cpool != nil)
+    buf := vk_cmd_pool_alloc(cpool, dev) or_return
+    return vk_cmd_begin(buf, cpool.queue_family, cpool.queue_flags)
 }
 
 vk_cmd_pool_init :: proc(
     cmd_pool: ^Vk_Cmd_Pool,
     dev: Vk_Device,
-    family: Vk_Queue_Family,
+    queue: Vk_Queue,
     allocator := context.allocator,
 ) -> (
     err: Error,
 ) {
     assert(cmd_pool != nil)
     assert(dev.logical != nil)
+    assert(queue.handle != nil)
+    assert(
+        cmd_pool.pool == 0 && raw_data(cmd_pool.bufs) == nil,
+        "cmd_pool must not already be initialized",
+    )
 
     defer if err != .None {
         vk_cmd_pool_destroy(cmd_pool, dev)
@@ -29,7 +47,7 @@ vk_cmd_pool_init :: proc(
     pool_ci := vk.CommandPoolCreateInfo {
         sType            = .COMMAND_POOL_CREATE_INFO,
         flags            = {.TRANSIENT},
-        queueFamilyIndex = u32(family),
+        queueFamilyIndex = u32(queue.family),
     }
 
     pool: vk.CommandPool
@@ -41,7 +59,8 @@ vk_cmd_pool_init :: proc(
     // Successfully created `Vk_Cmd_Pool`
     cmd_pool^ = {
         pool         = pool,
-        queue_family = family,
+        queue_family = queue.family,
+        queue_flags  = queue.family_props.queueFlags,
         bufs         = make([dynamic]vk.CommandBuffer, 0, 4, allocator),
         next_buf_idx = 0,
     }
@@ -79,6 +98,7 @@ vk_cmd_pool_reset :: proc(cmd_pool: ^Vk_Cmd_Pool, dev: Vk_Device) -> Error {
     return .None
 }
 
+@(private = "file")
 vk_cmd_pool_alloc :: proc(
     cpool: ^Vk_Cmd_Pool,
     dev: Vk_Device,
