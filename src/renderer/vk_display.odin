@@ -39,7 +39,6 @@ vk_display_init :: proc(
     err: Error,
 ) {
     assert(disp != nil)
-    assert(dev.instance != nil && dev.physical != nil && dev.logical != nil)
     if !surface.handle_is_valid(desc.surface) {
         log.error("Cannot initialize display: invalid surface handle")
         return .Surface_Create_Failed
@@ -145,8 +144,6 @@ vk_display_acquire :: proc(
     err: Error,
 ) {
     assert(disp != nil)
-    assert(dev.physical != nil)
-    assert(dev.logical != nil)
     assert(disp.surface != 0)
     assert(frame_slot < MAX_FRAMES_IN_FLIGHT)
     if disp.swapchain.acquired_idx != nil {
@@ -219,7 +216,6 @@ vk_display_present :: proc(
     err: Error,
 ) {
     assert(disp != nil)
-    assert(dev.logical != nil)
     if disp.swapchain.handle == 0 {
         return .Needs_Recreate, .Invalid_Resource
     }

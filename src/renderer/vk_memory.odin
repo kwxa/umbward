@@ -14,7 +14,7 @@ vk_gpu_allocator_init :: proc(
     allocator := context.allocator,
 ) -> Error {
     assert(gpu_alloc != nil)
-    assert(dev.physical != nil && dev.logical != nil)
+    _ = dev
     _ = allocator
     return .None
 }

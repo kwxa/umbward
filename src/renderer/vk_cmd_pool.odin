@@ -33,7 +33,6 @@ vk_cmd_pool_init :: proc(
     err: Error,
 ) {
     assert(cmd_pool != nil)
-    assert(dev.logical != nil)
     assert(queue.handle != nil)
     assert(
         cmd_pool.pool == 0 && raw_data(cmd_pool.bufs) == nil,
@@ -82,7 +81,6 @@ vk_cmd_pool_destroy :: proc(cmd_pool: ^Vk_Cmd_Pool, dev: Vk_Device) {
 
 vk_cmd_pool_reset :: proc(cmd_pool: ^Vk_Cmd_Pool, dev: Vk_Device) -> Error {
     assert(cmd_pool != nil)
-    assert(dev.logical != nil)
     assert(cmd_pool.pool != 0)
 
     // Early return if pool has already been reset or was just initialized
@@ -107,7 +105,6 @@ vk_cmd_pool_alloc :: proc(
     err: Error,
 ) {
     assert(cpool != nil)
-    assert(dev.logical != nil)
     assert(cpool.pool != 0)
 
     // Simple case: return the next buffer if it already exists in the pool

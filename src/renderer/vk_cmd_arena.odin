@@ -7,8 +7,6 @@ Vk_Cmd_Arena :: struct {
 }
 
 vk_cmd_arena_create :: proc(dev: Vk_Device, allocator := context.allocator) -> (err: Error) {
-    assert(dev.logical != nil)
-
     arena: Vk_Cmd_Arena
     defer if err != .None {
         vk_cmd_arena_destroy(arena, dev)

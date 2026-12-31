@@ -73,7 +73,6 @@ vk_frame_ring_init :: proc(
     err: Error,
 ) {
     assert(ring != nil)
-    assert(dev.logical != nil)
     assert(
         ring.timelines[.Graphics].sem == 0 &&
         ring.frames[0].pools[.Graphics] == nil &&
@@ -142,7 +141,6 @@ vk_frame_ring_destroy :: proc(ring: ^Vk_Frame_Ring, dev: Vk_Device) {
 // This proc is completely headless-safe because it touches zero displays/swapchains.
 vk_frame_ring_begin_frame :: proc(ring: ^Vk_Frame_Ring, dev: Vk_Device) -> Error {
     assert(ring != nil)
-    assert(dev.logical != nil)
     assert(
         !ring.frame_active,
         "vk_frame_ring_begin_frame must not be called while a frame is active",
@@ -177,7 +175,6 @@ vk_frame_ring_end_frame :: proc(
     displays: ^resources.Slot_Map(Display, Vk_Display),
 ) -> Error {
     assert(ring != nil)
-    assert(dev.logical != nil)
     assert(displays != nil)
     assert(ring.frame_active, "vk_frame_ring_end_frame must be called while a frame is active")
 
@@ -234,7 +231,6 @@ vk_frame_ring_acquire_display :: proc(
     err: Error,
 ) {
     assert(ring != nil)
-    assert(dev.logical != nil)
     assert(displays != nil)
     assert(
         ring.frame_active,

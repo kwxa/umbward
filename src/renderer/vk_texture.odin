@@ -49,7 +49,6 @@ vk_texture_init :: proc(
     err: Error,
 ) {
     assert(tex != nil)
-    assert(dev.logical != nil)
     assert(gpu_alloc != nil)
 
     normalized, valid := vk_texture_normalize_desc(desc)
@@ -128,7 +127,6 @@ vk_texture_init_external :: proc(
     err: Error,
 ) {
     assert(tex != nil)
-    assert(dev.logical != nil)
     tex_fmt := vk_texture_format_from_vk(ext_fmt)
     if ext_img == 0 || tex_fmt == .Undefined || ext_width == 0 || ext_height == 0 {
         return .Invalid_Resource
@@ -323,7 +321,6 @@ vk_texture_create_view :: proc(
     view: vk.ImageView,
     err: Error,
 ) {
-    assert(dev.logical != nil)
     format := sub.format != .Undefined ? vk_texture_format_to_vk(sub.format) : tex.format
     if format == .UNDEFINED {
         return 0, .Invalid_Resource

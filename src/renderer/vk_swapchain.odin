@@ -38,7 +38,6 @@ vk_swapchain_recreate :: proc(
     err: Error,
 ) {
     assert(sc != nil)
-    assert(dev.physical != nil && dev.logical != nil)
     if desc.surface == 0 {
         return .Undefined, .Invalid_Resource
     }

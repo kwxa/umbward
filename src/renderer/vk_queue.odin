@@ -25,8 +25,6 @@ Vk_Queue_Timeline :: struct {
 }
 
 vk_queue_timeline_create :: proc(dev: Vk_Device) -> (timeline: Vk_Queue_Timeline, err: Error) {
-    assert(dev.logical != nil)
-
     type_ci := vk.SemaphoreTypeCreateInfo {
         sType         = .SEMAPHORE_TYPE_CREATE_INFO,
         semaphoreType = .TIMELINE,
@@ -62,7 +60,6 @@ vk_queue_timeline_is_complete :: proc(
     dev: Vk_Device,
     target: u64,
 ) -> bool {
-    assert(dev.logical != nil)
     assert(timeline.sem != 0)
 
     if target == 0 {
@@ -83,8 +80,6 @@ vk_queue_timelines_wait :: proc(
     dev: Vk_Device,
     targets: [Vk_Queue_Kind]u64,
 ) -> Error {
-    assert(dev.logical != nil)
-
     sems: [len(Vk_Queue_Kind)]vk.Semaphore
     vals: [len(Vk_Queue_Kind)]u64
     count: u32 = 0
