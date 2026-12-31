@@ -70,8 +70,8 @@ Enforced by `build/check_libs.odin` (`LIB_RULES`, `-collection:umbward=src`) and
   - For slices/dynamic arrays, prefer `raw_data(x) == nil` over `cap(x) == 0`.
   - Never use `s^ == {}` or raw byte-zero checks.
 - **Messages:**
-  - Omit messages on self-explanatory `assert`s (nil/non-zero, simple bounds, handles; never `assert(x != nil, "x must be non-nil")`).
-  - Include messages on public `ensure`s (hiding internal fields) and non-obvious `assert`s (state-machine rules, double-init, scope legality).
+  - Omit messages on `assert` by default—especially whenever the message merely restates the condition (nil/non-zero, simple bounds, handles, and self-describing predicates; never `assert(x != nil, "x must be non-nil")` or `assert(foo_is_valid(x), "x must be valid")`).
+  - Include messages **only** on public `ensure`s (hiding internal fields) and `assert`s whose failure reason is not obvious from the expression itself (e.g., raw-field double-init guards, cross-field state-machine rules, scope legality).
   - Phrase `assert`/`ensure` messages as `"must"` invariants without double negatives (e.g., `"Frame must be active"`, `"Frame must not be active"` — not `"No active frame"`); keep descriptive phrasing for `log.error*`.
 - **Errors & cleanup:**
   - Use `Error :: enum u8 { None, ... }`; roll back partial init with named `err: Error`, `defer if err != .None { ..._destroy(...) }`, and `or_return`.

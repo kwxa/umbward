@@ -9,7 +9,7 @@ MAX_FRAMES_IN_FLIGHT :: 2
 
 Vk_Frame :: struct {
     wait_values: [Vk_Queue_Kind]u64, // Timeline values to wait on before reusing this frame slot
-    pools:       [Vk_Queue_Kind]Maybe(Vk_Cmd_Pool),
+    arena:       Vk_Cmd_Arena,
     // TODO: staging_ring: Vk_Staging_Ring
 }
 
@@ -53,18 +53,6 @@ Vk_Submit_Desc :: struct {
     binary_signals: []Vk_Binary_Sem_Op,
 }
 
-// Begin a command recording session on the active frame slot for `queue_kind`
-vk_frame_ring_begin_cmd :: proc(
-    ring: ^Vk_Frame_Ring,
-    dev: Vk_Device,
-    queue_kind: Vk_Queue_Kind,
-) -> (
-    ctx: Vk_Cmd_Context,
-    err: Error,
-) {
-
-}
-
 vk_frame_ring_init :: proc(
     ring: ^Vk_Frame_Ring,
     dev: Vk_Device,
@@ -99,16 +87,7 @@ vk_frame_ring_init :: proc(
 
     // Initialize each frame
     for &frame in ring.frames {
-        // Initialize command pools for each valid `Vk_Queue_Kind`
-        for kind in Vk_Queue_Kind {
-            q, ok := dev.queues[kind].?
-            if !ok {
-                continue
-            }
-            pool: Vk_Cmd_Pool
-            vk_cmd_pool_init(&pool, dev, q, allocator) or_return
-            frame.pools[kind] = pool
-        }
+        vk_cmd_arena_init(&frame.arena, dev, allocator) or_return
     }
 
     return .None
@@ -120,12 +99,7 @@ vk_frame_ring_destroy :: proc(ring: ^Vk_Frame_Ring, dev: Vk_Device) {
     }
 
     for &frame in ring.frames {
-        for &pool_opt in frame.pools {
-            if pool, ok := &pool_opt.?; ok {
-                vk_cmd_pool_destroy(pool, dev)
-            }
-            pool_opt = nil
-        }
+        vk_cmd_arena_destroy(&frame.arena, dev)
         frame.wait_values = {}
     }
 
@@ -153,12 +127,7 @@ vk_frame_ring_begin_frame :: proc(ring: ^Vk_Frame_Ring, dev: Vk_Device) -> Error
     vk_queue_timelines_wait(ring.timelines, dev, frame.wait_values) or_return
     frame.wait_values = {}
 
-    // Reset all command pools
-    for &pool_opt in frame.pools {
-        if pool, ok := &pool_opt.?; ok {
-            vk_cmd_pool_reset(pool, dev) or_return
-        }
-    }
+    vk_cmd_arena_reset(&frame.arena, dev) or_return
 
     // Start the frame
     clear(&ring.active_displays)
@@ -214,6 +183,45 @@ vk_frame_ring_end_frame :: proc(
     ring.frame_active = false
     ring.frame_count += 1
     return first_err
+}
+
+// Begin a command recording session on the active frame slot for `queue_kind`
+vk_frame_ring_begin_cmd_rec :: proc(
+    ring: ^Vk_Frame_Ring,
+    dev: Vk_Device,
+    queue_kind: Vk_Queue_Kind,
+) -> (
+    rec: Vk_Cmd_Recorder,
+    err: Error,
+) {
+    assert(ring != nil)
+    assert(ring.frame_active)
+
+    frame := vk_frame_ring_get_active_frame(ring)
+    return vk_cmd_arena_begin_rec(&frame.arena, dev, queue_kind)
+}
+
+// Submit 1..N batches to `queue_kind` in a single `vk.QueueSubmit2` call.
+// Each batch advances `timelines[queue_kind]` by 1.
+// If `out_syncs` is provided, `out_syncs[i]` receives that batch's `Vk_Sync_Point`.
+vk_frame_ring_submit_batch :: proc(
+    ring: ^Vk_Frame_Ring,
+    dev: Vk_Device,
+    queue_kind: Vk_Queue_Kind,
+    submits: []Vk_Submit_Desc,
+    out_syncs: []Vk_Sync_Point = nil,
+) -> (
+    last_sync: Vk_Sync_Point,
+    err: Error,
+) {
+    assert(ring != nil)
+    assert(ring.frame_active)
+    assert(len(submits) > 0)
+    assert(len(out_syncs) == 0 || len(out_syncs) == len(submits))
+
+    queue, has_queue := dev.queues[queue_kind].?
+
+    // TODO: complete this
 }
 
 // Acquire the next backbuffer for `disp` in the active frame slot and register `disp`
@@ -387,7 +395,7 @@ vk_frame_ring_finalize_display :: proc(
     assert(has_g_pool, "Graphics command pool must be initialized")
 
     cmd_buf := vk_cmd_pool_alloc(g_pool, dev) or_return
-    cmd_ctx := vk_cmd_begin(cmd_buf, g_queue) or_return
+    cmd_rec := vk_cmd_rec_begin(cmd_buf, g_queue) or_return
 
     needs_qfot := g_queue.family != p_queue.family
     subres_range := vk.ImageSubresourceRange {
@@ -420,7 +428,7 @@ vk_frame_ring_finalize_display :: proc(
                 subresourceRange = subres_range,
             },
         }
-        vk_cmd_barrier(&cmd_ctx, {image_barriers = pre_barrier[:]})
+        vk_cmd_rec_barrier(&cmd_rec, {image_barriers = pre_barrier[:]})
 
         // Clear the display texture and begin rendering
         clear_val: vk.ClearValue
@@ -435,8 +443,8 @@ vk_frame_ring_finalize_display :: proc(
                 clearValue = clear_val,
             },
         }
-        enc := vk_cmd_begin_render(
-            &cmd_ctx,
+        enc := vk_cmd_rec_begin_render(
+            &cmd_rec,
             {
                 area = {extent = disp.swapchain.extent},
                 layer_count = 1,
@@ -447,7 +455,7 @@ vk_frame_ring_finalize_display :: proc(
         // TODO: do some rendering here
 
         // End rendering
-        vk_cmd_end_render(&enc)
+        vk_cmd_rec_end_render(&enc)
 
         old_layout = .COLOR_ATTACHMENT_OPTIMAL
         src_stage = {.COLOR_ATTACHMENT_OUTPUT}
@@ -470,8 +478,8 @@ vk_frame_ring_finalize_display :: proc(
             subresourceRange = subres_range,
         },
     }
-    vk_cmd_barrier(&cmd_ctx, {image_barriers = release_barrier[:]})
-    vk_cmd_end(&cmd_ctx) or_return
+    vk_cmd_rec_barrier(&cmd_rec, {image_barriers = release_barrier[:]})
+    vk_cmd_rec_end(&cmd_rec) or_return
 
     // Wait for rendering to finish and signal for presentation
     next_g_val := ring.timelines[.Graphics].value + 1
@@ -519,7 +527,7 @@ vk_frame_ring_finalize_display :: proc(
         assert(has_pres_pool, "Present command pool must be initialized")
 
         p_cmd := vk_cmd_pool_alloc(pres_pool, dev) or_return
-        p_ctx := vk_cmd_begin(p_cmd, p_queue) or_return
+        p_rec := vk_cmd_rec_begin(p_cmd, p_queue) or_return
 
         acq_barrier := [1]vk.ImageMemoryBarrier2 {
             {
@@ -536,8 +544,8 @@ vk_frame_ring_finalize_display :: proc(
                 subresourceRange    = subres_range,
             },
         }
-        vk_cmd_barrier(&p_ctx, {image_barriers = acq_barrier[:]})
-        vk_cmd_end(&p_ctx) or_return
+        vk_cmd_rec_barrier(&p_rec, {image_barriers = acq_barrier[:]})
+        vk_cmd_rec_end(&p_rec) or_return
 
         // Present the display texture
         next_p_val := ring.timelines[.Present].value + 1

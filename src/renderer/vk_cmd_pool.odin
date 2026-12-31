@@ -1,6 +1,7 @@
 #+private package
 package renderer
 
+import "base:intrinsics"
 import "core:log"
 import vk "vendor:vulkan"
 
@@ -12,18 +13,6 @@ Vk_Cmd_Pool :: struct {
     next_buf_idx: u32, // Bump-allocator index into `bufs` for next buffer to hand out
 }
 
-vk_cmd_pool_begin :: proc(
-    cpool: ^Vk_Cmd_Pool,
-    dev: Vk_Device,
-) -> (
-    ctx: Vk_Cmd_Context,
-    err: Error,
-) {
-    assert(cpool != nil)
-    buf := vk_cmd_pool_alloc(cpool, dev) or_return
-    return vk_cmd_begin(buf, cpool.queue_family, cpool.queue_flags)
-}
-
 vk_cmd_pool_init :: proc(
     cmd_pool: ^Vk_Cmd_Pool,
     dev: Vk_Device,
@@ -32,12 +21,8 @@ vk_cmd_pool_init :: proc(
 ) -> (
     err: Error,
 ) {
-    assert(cmd_pool != nil)
+    assert(!vk_cmd_pool_is_initialized(cmd_pool))
     assert(queue.handle != nil)
-    assert(
-        cmd_pool.pool == 0 && raw_data(cmd_pool.bufs) == nil,
-        "cmd_pool must not already be initialized",
-    )
 
     defer if err != .None {
         vk_cmd_pool_destroy(cmd_pool, dev)
@@ -63,6 +48,7 @@ vk_cmd_pool_init :: proc(
         bufs         = make([dynamic]vk.CommandBuffer, 0, 4, allocator),
         next_buf_idx = 0,
     }
+    assert(vk_cmd_pool_is_initialized(cmd_pool))
     return .None
 }
 
@@ -80,8 +66,7 @@ vk_cmd_pool_destroy :: proc(cmd_pool: ^Vk_Cmd_Pool, dev: Vk_Device) {
 }
 
 vk_cmd_pool_reset :: proc(cmd_pool: ^Vk_Cmd_Pool, dev: Vk_Device) -> Error {
-    assert(cmd_pool != nil)
-    assert(cmd_pool.pool != 0)
+    assert(vk_cmd_pool_is_valid(cmd_pool))
 
     // Early return if pool has already been reset or was just initialized
     if cmd_pool.next_buf_idx == 0 {
@@ -96,6 +81,19 @@ vk_cmd_pool_reset :: proc(cmd_pool: ^Vk_Cmd_Pool, dev: Vk_Device) -> Error {
     return .None
 }
 
+vk_cmd_pool_begin :: proc(
+    cpool: ^Vk_Cmd_Pool,
+    dev: Vk_Device,
+) -> (
+    rec: Vk_Cmd_Recorder,
+    err: Error,
+) {
+    assert(vk_cmd_pool_is_valid(cpool))
+
+    buf := vk_cmd_pool_alloc(cpool, dev) or_return
+    return vk_cmd_rec_begin(buf, cpool.queue_family, cpool.queue_flags)
+}
+
 @(private = "file")
 vk_cmd_pool_alloc :: proc(
     cpool: ^Vk_Cmd_Pool,
@@ -104,8 +102,7 @@ vk_cmd_pool_alloc :: proc(
     buf: vk.CommandBuffer,
     err: Error,
 ) {
-    assert(cpool != nil)
-    assert(cpool.pool != 0)
+    assert(vk_cmd_pool_is_valid(cpool))
 
     // Simple case: return the next buffer if it already exists in the pool
     if idx := int(cpool.next_buf_idx); idx < len(cpool.bufs) {
@@ -128,4 +125,26 @@ vk_cmd_pool_alloc :: proc(
     append(&cpool.bufs, buf)
     cpool.next_buf_idx += 1
     return buf, .None
+}
+
+@(private = "file")
+vk_cmd_pool_is_initialized :: proc(cmd_pool: ^Vk_Cmd_Pool) -> bool {
+    // Fails to compile if a new field is added to Vk_Cmd_Pool without updating the checks below
+    #assert(intrinsics.type_struct_field_count(Vk_Cmd_Pool) == 5)
+
+    return(
+        cmd_pool != nil &&
+        cmd_pool.pool != 0 &&
+        cmd_pool.queue_family != Vk_Queue_Family(vk.QUEUE_FAMILY_IGNORED) &&
+        raw_data(cmd_pool.bufs) != nil &&
+        cmd_pool.bufs.allocator.procedure != nil \
+    )
+}
+
+@(private = "file")
+vk_cmd_pool_is_valid :: proc(cmd_pool: ^Vk_Cmd_Pool) -> bool {
+    // Fails to compile if a new field is added to Vk_Cmd_Pool without updating the checks below
+    #assert(intrinsics.type_struct_field_count(Vk_Cmd_Pool) == 5)
+
+    return vk_cmd_pool_is_initialized(cmd_pool) && int(cmd_pool.next_buf_idx) <= len(cmd_pool.bufs)
 }
