@@ -47,7 +47,7 @@ Vk_Binary_Sem_Op :: struct {
 }
 
 Vk_Submit_Desc :: struct {
-    cmds:           []Vk_Recorded_Cmd,
+    rec_cmds:       []Vk_Recorded_Cmd,
     timeline_waits: []Vk_Timeline_Wait,
     binary_waits:   []Vk_Binary_Sem_Op,
     binary_signals: []Vk_Binary_Sem_Op,
@@ -220,8 +220,48 @@ vk_frame_ring_submit_batch :: proc(
     assert(len(out_syncs) == 0 || len(out_syncs) == len(submits))
 
     queue, has_queue := dev.queues[queue_kind].?
+    assert(has_queue, "Target queue must be available on device")
+    assert(queue.handle != nil)
 
-    // TODO: complete this
+    timeline := &ring.timelines[queue_kind]
+    assert(timeline.sem != 0, "Timeline semaphore must be initialized for target queue")
+
+    // Count totals and allocate flat slices
+    total_cmds, total_waits, total_sigs: int
+    for s in submits {
+        total_cmds += len(s.rec_cmds)
+        total_waits += len(s.binary_waits)
+        for wait in s.timeline_waits {
+            if wait.point.value != 0 {
+                total_waits += 1
+            }
+        }
+        total_sigs += len(s.binary_signals) + 1 // + 1 for queue timeline
+    }
+    vk_submits := make([]vk.SubmitInfo2, len(submits), context.temp_allocator)
+    vk_cmds := make([]vk.CommandBufferSubmitInfo, total_cmds, context.temp_allocator)
+    vk_waits := make([]vk.SemaphoreSubmitInfo, total_waits, context.temp_allocator)
+    vk_sigs := make([]vk.SemaphoreSubmitInfo, total_sigs, context.temp_allocator)
+    assert(total_cmds <= len(submits))
+
+    // Populate Vulkan submit structs
+    cmd_off, wait_off, sig_off: int
+    next_val := timeline.value
+    for s, i in submits {
+        cmd_start := cmd_off
+        for rec in s.rec_cmds {
+            assert(rec.buf != nil)
+            assert(
+                rec.queue_family == queue.family,
+                "Recorded commands must match target queue family",
+            )
+            vk_cmds[cmd_off] = {
+            	sType = .COMMAND_BUFFER_SUBMIT_INFO,
+             	commandBuffer: rec.buf,
+            }
+            cmd_off += 1
+        }
+    }
 }
 
 // Acquire the next backbuffer for `disp` in the active frame slot and register `disp`
